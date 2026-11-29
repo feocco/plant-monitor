@@ -15,14 +15,6 @@ EventHandler = Callable[[dict[str, Any]], Awaitable[None]]
 
 
 class HomeAssistantClient:
-    """Plant-monitor adapter around the shared homelab Home Assistant client.
-
-    The shared client owns the WebSocket connection, auth flow, request ids, and
-    event stream. This adapter keeps plant-monitor-specific behavior local:
-    parsed entity state objects, dry-run service calls, and guarded event
-    handler dispatch.
-    """
-
     def __init__(self, config: ServiceConfig) -> None:
         self.config = config
         self._event_handlers: list[EventHandler] = []

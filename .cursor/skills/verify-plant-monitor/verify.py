@@ -1,12 +1,3 @@
-#!/usr/bin/env python3
-"""Drive plant-monitor against a recorded Home Assistant snapshot.
-
-The real `plant` process runs. Home Assistant and homelab-functions are local
-stand-ins that replay fixtures/boston-fern-states.json and record what the
-process sends them. Evidence is written under /tmp/plant-monitor-verify-evidence
-and is not removed by cleanup.
-"""
-
 from __future__ import annotations
 
 import argparse
