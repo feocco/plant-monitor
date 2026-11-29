@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast
 
+from plant_monitor.ha import HomeAssistantClient
 from plant_monitor.models import EntityMap, EntityState, PlantConfig, ServiceConfig
 from plant_monitor.monitor import PlantMonitor
+from plant_monitor.notify import Notifier
 from plant_monitor.runtime_state import RuntimeState
 from plant_monitor.watering import SensorReading, _watering_lookback_job
 
@@ -31,14 +34,17 @@ async def test_due_watering_lookback_sends_message_and_removes_job(tmp_path: Pat
     monitor = PlantMonitor(
         _config(state_path),
         [plant],
-        _FakeHA(
-            {"sensor.office_pothos_moisture": _state("sensor.office_pothos_moisture", 15.5)}
+        cast(
+            HomeAssistantClient,
+            _FakeHA(
+                {"sensor.office_pothos_moisture": _state("sensor.office_pothos_moisture", 15.5)}
+            ),
         ),
         state,
     )
     notifier = _FakeNotifier()
-    monitor.notifier = notifier
-    monitor.watering.notifier = notifier
+    monitor.notifier = cast(Notifier, notifier)
+    monitor.watering.notifier = cast(Notifier, notifier)
 
     await monitor.watering.run_due_scheduled_jobs(now=NOW)
 
@@ -47,9 +53,11 @@ async def test_due_watering_lookback_sends_message_and_removes_job(tmp_path: Pat
     assert notifier.lookbacks == [
         (
             plant.id,
-            "Watering research after 1h:\n"
-            "- moisture: 12.0 -> 15.5 (+3.5)\n"
-            "Result: measurable sensor movement detected.",
+            (
+                "Watering research after 1h:\n"
+                "- moisture: 12.0 -> 15.5 (+3.5)\n"
+                "Result: measurable sensor movement detected."
+            ),
         )
     ]
 
@@ -75,12 +83,15 @@ async def test_due_watering_lookback_stays_queued_when_notification_fails(tmp_pa
     monitor = PlantMonitor(
         _config(state_path),
         [plant],
-        _FakeHA(
-            {"sensor.office_pothos_moisture": _state("sensor.office_pothos_moisture", 15.5)}
+        cast(
+            HomeAssistantClient,
+            _FakeHA(
+                {"sensor.office_pothos_moisture": _state("sensor.office_pothos_moisture", 15.5)}
+            ),
         ),
         state,
     )
-    monitor.notifier = _FakeNotifier(fail=True)
+    monitor.notifier = cast(Notifier, _FakeNotifier(fail=True))
     monitor.watering.notifier = monitor.notifier
 
     await monitor.watering.run_due_scheduled_jobs(now=NOW)

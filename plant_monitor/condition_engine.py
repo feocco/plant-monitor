@@ -176,9 +176,10 @@ def due_phone_conditions(
             continue
         if record.suppressed_until and now < record.suppressed_until.astimezone(UTC):
             continue
-        if record.last_notified_at is None:
-            due.append(record)
-        elif now - record.last_notified_at.astimezone(UTC) >= repeat:
+        if (
+            record.last_notified_at is None
+            or now - record.last_notified_at.astimezone(UTC) >= repeat
+        ):
             due.append(record)
     return due
 
@@ -197,8 +198,7 @@ def record_samples(
 ) -> None:
     now = _aware(now)
     existing = {
-        (sample.entity_id, sample.timestamp.isoformat(), sample.value)
-        for sample in runtime.samples
+        (sample.entity_id, sample.timestamp.isoformat(), sample.value) for sample in runtime.samples
     }
     for plant in plants:
         for sensor, entity_id in _plant_sensor_entities(plant):
@@ -221,9 +221,7 @@ def record_samples(
             )
             existing.add(key)
     cutoff = now - SAMPLE_RETENTION
-    runtime.samples = [
-        sample for sample in runtime.samples if _aware(sample.timestamp) >= cutoff
-    ]
+    runtime.samples = [sample for sample in runtime.samples if _aware(sample.timestamp) >= cutoff]
 
 
 def _freshness_candidates(
@@ -255,9 +253,7 @@ def _freshness_candidates(
             )
             continue
         age_hours = (now - _aware(state.freshness_timestamp)).total_seconds() / 3600
-        orange_hours = (
-            BATTERY_STALE_ORANGE_HOURS if sensor == "battery" else STALE_ORANGE_HOURS
-        )
+        orange_hours = BATTERY_STALE_ORANGE_HOURS if sensor == "battery" else STALE_ORANGE_HOURS
         red_hours = BATTERY_STALE_RED_HOURS if sensor == "battery" else STALE_RED_HOURS
         if sensor == "battery" and _has_fresh_non_battery_sensor(plant, states, now):
             continue
@@ -327,22 +323,16 @@ def _moisture_candidates(
     thresholds = thresholds_for(plant).moisture
     candidates: list[ConditionCandidate] = []
     if thresholds.min_orange is not None and value < thresholds.min_orange:
-        candidates.append(
-            _moisture_low_candidate(plant, value, Severity.RED, runtime, now)
-        )
+        candidates.append(_moisture_low_candidate(plant, value, Severity.RED, runtime, now))
     elif thresholds.min_green is not None and value < thresholds.min_green:
-        candidates.append(
-            _moisture_low_candidate(plant, value, Severity.ORANGE, runtime, now)
-        )
+        candidates.append(_moisture_low_candidate(plant, value, Severity.ORANGE, runtime, now))
 
     max_orange = thresholds.max_orange
     max_green = thresholds.max_green
     if max_orange is not None and value > max_orange:
         candidates.append(_moisture_high_candidate(plant, value, Severity.RED, runtime))
     elif max_green is not None and value > max_green:
-        candidates.append(
-            _moisture_high_candidate(plant, value, Severity.ORANGE, runtime)
-        )
+        candidates.append(_moisture_high_candidate(plant, value, Severity.ORANGE, runtime))
     return candidates
 
 

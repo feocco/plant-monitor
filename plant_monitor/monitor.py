@@ -5,15 +5,20 @@ import logging
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from plant_monitor.condition_engine import active_condition_records, mark_notified, plant_statuses_from_conditions, update_conditions
+from plant_monitor.condition_engine import (
+    active_condition_records,
+    mark_notified,
+    plant_statuses_from_conditions,
+    update_conditions,
+)
 from plant_monitor.ha import HomeAssistantClient, parse_entity_state
-from plant_monitor.models import EntityState, PlantConfig, PlantStatus, ServiceConfig, Severity
 from plant_monitor.llm_text import rewrite_notification_text
+from plant_monitor.models import EntityState, PlantConfig, PlantStatus, ServiceConfig, Severity
 from plant_monitor.notification_planner import NotificationPlanner
 from plant_monitor.notify import (
-    Notifier,
     SNOOZE_ACTION_PREFIX,
     WATER_ACTION_PREFIX,
+    Notifier,
     should_send_urgent,
     urgent_message,
 )
@@ -254,8 +259,7 @@ class PlantMonitor:
         allowed: dict[str, bool] = {}
         for plant in self.plants:
             if not any(
-                record.plant_id == plant.id and record.watering_candidate
-                for record in records
+                record.plant_id == plant.id and record.watering_candidate for record in records
             ):
                 allowed[plant.id] = False
                 continue

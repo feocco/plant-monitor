@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from typing import ClassVar
 
 from rich.console import Console
 from rich.highlighter import RegexHighlighter
@@ -10,7 +11,7 @@ from rich.theme import Theme
 
 class PlantLogHighlighter(RegexHighlighter):
     base_style = "plant."
-    highlights = [
+    highlights: ClassVar[list[str]] = [
         r"(?P<dryrun>DRY_RUN)",
         r"(?P<service>call_service|notify\.[a-zA-Z0-9_]+|switch\.[a-zA-Z0-9_]+)",
         r"(?P<entity>(?:plant|sensor|switch|binary_sensor)\.[a-zA-Z0-9_]+)",

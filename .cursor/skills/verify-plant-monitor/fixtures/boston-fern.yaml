@@ -1,0 +1,15 @@
+plants:
+  - id: boston_fern
+    name: Boston Fern
+    location: Bathroom
+    species: boston_fern
+    sensors:
+      moisture: sensor.boston_fern_moisture
+      temperature: sensor.boston_fern_temperature
+      humidity: sensor.boston_fern_humidity
+      battery: sensor.boston_fern_battery
+      brightness: sensor.boston_fern_illuminance
+    watering:
+      switch: switch.boston_fern_pump
+      max_seconds: 8
+      cooldown_hours: 48

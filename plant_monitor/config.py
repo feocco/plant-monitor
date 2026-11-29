@@ -48,7 +48,7 @@ def load_plants(path: str | Path) -> list[PlantConfig]:
         raw = yaml.safe_load(file) or {}
     plants = raw.get("plants", [])
     if not isinstance(plants, list):
-        raise ValueError("plants.yaml must contain a top-level 'plants' list")
+        raise TypeError("plants.yaml must contain a top-level 'plants' list")
     return [_parse_plant(item) for item in plants]
 
 

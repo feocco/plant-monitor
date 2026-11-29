@@ -22,7 +22,7 @@ async def rewrite_notification_text(
         return fallback
     try:
         return await asyncio.to_thread(_rewrite_sync, config, plant, status, fallback)
-    except Exception as exc:
+    except (OSError, RuntimeError, json.JSONDecodeError, ValueError, TypeError) as exc:
         LOGGER.warning("LLM notification text failed; using deterministic text: %s", exc)
         return fallback
 

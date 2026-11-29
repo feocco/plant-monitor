@@ -55,7 +55,9 @@ class Notifier:
             buttons=buttons,
         )
 
-    async def send_weekly_digest(self, plants: list[PlantConfig], statuses: list[PlantStatus]) -> None:
+    async def send_weekly_digest(
+        self, plants: list[PlantConfig], statuses: list[PlantStatus]
+    ) -> None:
         label = overall_label(statuses)
         await self._send(
             title=f"Plant status: {label.label.upper()}",

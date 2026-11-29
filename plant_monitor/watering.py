@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Callable
 
 from plant_monitor.condition_engine import (
     POST_WATERING_DRY_SUPPRESSION,
@@ -298,9 +298,7 @@ def _watering_lookback_from_payload(
 
     baseline_payload = job.payload.get("baseline") or []
     baseline = [
-        _sensor_reading_from_payload(item)
-        for item in baseline_payload
-        if isinstance(item, dict)
+        _sensor_reading_from_payload(item) for item in baseline_payload if isinstance(item, dict)
     ]
     return watered_at, delay, baseline
 
@@ -314,13 +312,21 @@ def _sensor_reading_payload(reading: SensorReading) -> dict[str, object]:
     }
 
 
+def _float_from_payload(value: object) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, int | float | str):
+        return float(value)
+    raise TypeError(f"Cannot read a float from {type(value).__name__}")
+
+
 def _sensor_reading_from_payload(payload: dict[object, object]) -> SensorReading:
     value = payload.get("value")
     last_updated = payload.get("last_updated")
     return SensorReading(
         sensor=str(payload["sensor"]),
         entity_id=str(payload["entity_id"]),
-        value=None if value is None else float(value),
+        value=_float_from_payload(value),
         last_updated=datetime.fromisoformat(str(last_updated)) if last_updated else None,
     )
 

@@ -12,9 +12,19 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+test = [
+  "pytest>=8,<10",
+  "pytest-asyncio>=0.23,<2",
+]
+lint = [
+  "ruff>=0.17.6,<0.18",
+  "pyright>=1.1.414,<1.2",
+]
 dev = [
-  "pytest>=8.0.0",
-  "pytest-asyncio>=0.23.0",
+  "pytest>=8,<10",
+  "pytest-asyncio>=0.23,<2",
+  "ruff>=0.17.6,<0.18",
+  "pyright>=1.1.414,<1.2",
 ]
 
 [project.scripts]
@@ -23,6 +33,20 @@ plant = "plant_monitor.cli:main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["plant_monitor", "tests", ".cursor/skills/verify-plant-monitor"]
+
+[tool.pyright]
+include = ["plant_monitor", "tests", ".cursor/skills/verify-plant-monitor"]
+exclude = [".venv", "**/__pycache__"]
+pythonVersion = "3.11"
+typeCheckingMode = "basic"
+venvPath = "."
+venv = ".venv"
 
 [build-system]
 requires = ["setuptools>=68"]

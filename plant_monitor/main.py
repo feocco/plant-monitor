@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import signal
+from typing import Any
 
 from plant_monitor.config import load_plants, load_service_config
 from plant_monitor.ha import HomeAssistantClient
@@ -25,8 +26,8 @@ async def run() -> None:
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop_event.set)
 
-    monitor_task = asyncio.create_task(monitor.run(), name="plant-monitor")
-    stop_task = asyncio.create_task(stop_event.wait(), name="plant-monitor-stop")
+    monitor_task: asyncio.Task[Any] = asyncio.create_task(monitor.run(), name="plant-monitor")
+    stop_task: asyncio.Task[Any] = asyncio.create_task(stop_event.wait(), name="plant-monitor-stop")
     try:
         done, pending = await asyncio.wait(
             {monitor_task, stop_task},

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from plant_monitor.models import SpeciesThresholds, ThresholdRange
 
-
 SPECIES_THRESHOLDS: dict[str, SpeciesThresholds] = {
     "golden_pothos": SpeciesThresholds(
         moisture=ThresholdRange(min_green=25, min_orange=18, max_green=70, max_orange=82),
