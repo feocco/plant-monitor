@@ -46,7 +46,7 @@ jobs:
       - name: Install lint dependencies
         run: |
           python -m venv .venv
-          ./.venv/bin/python -m pip install -e ".[lint]"
+          ./.venv/bin/python -m pip install -e ".[lint,test]"
 
       - name: Ruff
         run: ./.venv/bin/ruff check .
