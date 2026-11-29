@@ -97,8 +97,8 @@ Phone alerts are intentionally quiet:
 
 - Raw readings create condition candidates immediately.
 - Candidates become active only after their hold window passes.
-- Missing or `unavailable` sensor states must persist for 10 minutes before
-  they can trigger a phone alert, which filters Home Assistant restart noise.
+- Missing or `unavailable` sensor states must persist for 12 hours before
+  they can trigger a phone alert, which filters short connectivity dropouts.
 - Freshness uses Home Assistant `last_reported` when available, falling back to
   `last_updated`. Battery percentage can remain unchanged for a long time, so a
   stale battery timestamp is ignored when another sensor for the same plant is
@@ -134,9 +134,9 @@ The built-in `aiohttp` server exposes four routes:
 - `GET /health`: unchanged readiness response for probes and local checks.
 - `GET /docs`: browser-friendly operational docs for the service surface.
 - `GET /openapi.json`: OpenAPI 3.1 contract for the same surface.
-- `POST /water/{plant_id}`: guarded watering callback. When
-  `SERVICE_CALLBACK_TOKEN` is set, callers must provide either
-  `X-Plant-Monitor-Token` or the `token` query parameter.
+- `POST /water/{plant_id}`: guarded watering callback. The route requires
+  `X-Plant-Monitor-Token`. An empty `SERVICE_CALLBACK_TOKEN` rejects every
+  request. The `token` query parameter is not accepted.
 
 Do not restart the container while a pump is actively running. Outside an active
 watering event, restart is expected to be safe.

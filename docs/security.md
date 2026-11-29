@@ -15,11 +15,12 @@ for health checks, service docs, OpenAPI, and guarded watering callbacks.
 
 - `GET /health`, `GET /docs`, and `GET /openapi.json` are read-only and do not
   require the callback token.
-- `POST /water/{plant_id}` can run a watering action. When
-  `SERVICE_CALLBACK_TOKEN` is configured, callers must send either
-  `X-Plant-Monitor-Token` or the `token` query parameter.
-- Prefer the `X-Plant-Monitor-Token` header for callback clients because URLs
-  can be logged by proxies and tools.
+- `POST /water/{plant_id}` can run a watering action. Callers must send
+  `X-Plant-Monitor-Token`. An empty `SERVICE_CALLBACK_TOKEN` rejects every
+  request. The `token` query parameter is not accepted.
+- The HTTPS hostname is gated by Authentik forward-auth in homelab-config.
+  That route change is listed in the README. The app token still applies to
+  `POST /water` after the proxy check.
 
 ## Credentials
 

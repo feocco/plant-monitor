@@ -10,6 +10,13 @@ The service also exposes a small operational HTTP surface on port `8088`:
 `/health`, `/docs`, `/openapi.json`, and the guarded watering callback
 `/water/{plant_id}`.
 
+`POST /water/{plant_id}` requires `SERVICE_CALLBACK_TOKEN` in the
+`X-Plant-Monitor-Token` header. An empty token rejects every watering request.
+A `token` query parameter is not accepted.
+
+The image runs as uid `10001` (`plant`). The mounted `data/` directory must be
+writable by that user.
+
 ## Quick Start
 
 ```bash
@@ -75,6 +82,27 @@ These are local/runtime files and are ignored by git:
 
 NAS runtime configuration and deployment live outside this repo in
 `homelab-config`.
+
+## Authentik forward-auth
+
+The Caddy route lives in `feocco/homelab-config`. This repository does not
+change it. The HTTPS hostname `plant-monitor.home.feocco.com` should use
+Authentik forward-auth. Today `services/plant-monitor/ops.yaml` sets
+`route_auth: api_token`.
+
+The homelab-config change is:
+
+1. In `services/plant-monitor/ops.yaml`, set `route_auth: authentik_forward_auth`.
+2. In `scripts/tests/check-route-auth`, remove `plant-monitor` from
+   `ALLOWLIST["api_token"]`.
+3. Do not add `route_auth_bypass_paths`. A new bypass weakens the route, and
+   `POST /water` is not a legal bypass path. Homepage probes
+   `live_base_url` on the tailnet port, which is not this Caddy hostname.
+4. Regenerate Caddy with `./scripts/generate-caddy-config`. Do not hand-edit
+   `services/caddy/Caddyfile`.
+5. Keep the `SERVICE_CALLBACK_TOKEN` secret. The app still requires
+   `X-Plant-Monitor-Token` on `POST /water`, including for a request that
+   already passed Authentik.
 
 ## Docs
 
