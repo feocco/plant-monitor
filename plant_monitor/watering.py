@@ -5,6 +5,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
 from plant_monitor.condition_engine import (
     POST_WATERING_DRY_SUPPRESSION,
@@ -20,6 +21,22 @@ LOGGER = logging.getLogger(__name__)
 WATERING_LOOKBACK_DELAYS = (timedelta(hours=1), timedelta(hours=4))
 WATERING_CHANGE_THRESHOLD = 1.0
 WATERING_LOOKBACK_JOB_KIND = "watering_lookback"
+
+
+class PumpActuator(Protocol):
+    async def run(self, entity_id: str, seconds: int) -> None: ...
+
+
+class HomeAssistantPumpActuator:
+    def __init__(self, ha: HomeAssistantClient) -> None:
+        self._ha = ha
+
+    async def run(self, entity_id: str, seconds: int) -> None:
+        await self._ha.call_service("switch", "turn_on", {"entity_id": entity_id})
+        try:
+            await asyncio.sleep(seconds)
+        finally:
+            await self._ha.call_service("switch", "turn_off", {"entity_id": entity_id})
 
 
 @dataclass(frozen=True)
@@ -84,6 +101,7 @@ class WateringService:
         notifier: Notifier,
         get_states: Callable[[], dict[str, EntityState]],
         set_states: Callable[[dict[str, EntityState]], None],
+        actuator: PumpActuator | None = None,
     ) -> None:
         self.config = config
         self.plants = plants
@@ -92,6 +110,7 @@ class WateringService:
         self.notifier = notifier
         self._get_states = get_states
         self._set_states = set_states
+        self._actuator = actuator if actuator is not None else HomeAssistantPumpActuator(ha)
         self._plant_by_id = {plant.id: plant for plant in plants}
 
     async def handle_water_request(self, plant_id: str, seconds: int | None) -> tuple[int, dict]:
@@ -161,11 +180,7 @@ class WateringService:
             self.state.save(self.config.state_path)
 
     async def _run_pump(self, entity_id: str, seconds: int) -> None:
-        await self.ha.call_service("switch", "turn_on", {"entity_id": entity_id})
-        try:
-            await asyncio.sleep(seconds)
-        finally:
-            await self.ha.call_service("switch", "turn_off", {"entity_id": entity_id})
+        await self._actuator.run(entity_id, seconds)
 
     def _apply_watering_suppression(self, plant_id: str, watered_at: datetime) -> None:
         for record in self.state.condition_records.values():

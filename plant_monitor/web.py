@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -60,13 +61,7 @@ async def _health(request: web.Request) -> web.Response:
 
 
 async def _docs(request: web.Request) -> web.Response:
-    token_configured = bool(request.app[CALLBACK_TOKEN_KEY])
-    callback_note = (
-        "When SERVICE_CALLBACK_TOKEN is configured, callers must send either the "
-        "X-Plant-Monitor-Token header or the token query parameter."
-        if token_configured
-        else "When SERVICE_CALLBACK_TOKEN is empty, the callback endpoint does not require a token."
-    )
+    callback_note = _callback_note(request.app[CALLBACK_TOKEN_KEY])
     openapi_url = request.app.router["openapi"].url_for()
     html = f"""<!doctype html>
 <html lang="en">
@@ -147,7 +142,6 @@ async def _docs(request: web.Request) -> web.Response:
         <p>{callback_note}</p>
         <ul>
           <li><code>X-Plant-Monitor-Token: &lt;token&gt;</code></li>
-          <li><code>POST /water/fern?token=&lt;token&gt;</code></li>
         </ul>
         <pre>{json.dumps({"seconds": 7}, indent=2)}</pre>
       </section>
@@ -166,11 +160,8 @@ async def _openapi_json(request: web.Request) -> web.Response:
 
 
 async def _water(request: web.Request) -> web.Response:
-    token = request.app[CALLBACK_TOKEN_KEY]
-    if token:
-        supplied = request.headers.get("X-Plant-Monitor-Token") or request.query.get("token")
-        if supplied != token:
-            return web.json_response({"error": "unauthorized"}, status=401)
+    if not _header_token_matches(request):
+        return web.json_response({"error": "unauthorized"}, status=401)
     body = await _json_or_empty(request)
     seconds = _coerce_seconds(body.get("seconds"))
     water_callback = request.app[WATER_CALLBACK_KEY]
@@ -214,9 +205,9 @@ def _openapi_document() -> dict:
                 "post": {
                     "summary": "Run a guarded watering callback",
                     "description": (
-                        "When SERVICE_CALLBACK_TOKEN is configured, callers must send either "
-                        "the X-Plant-Monitor-Token header or the token query parameter. "
-                        "Without that config, the endpoint remains unauthenticated."
+                        "Requires the X-Plant-Monitor-Token header. "
+                        "An empty SERVICE_CALLBACK_TOKEN rejects every request. "
+                        "The token query parameter is not accepted."
                     ),
                     "parameters": [
                         {
@@ -225,20 +216,9 @@ def _openapi_document() -> dict:
                             "required": True,
                             "schema": {"type": "string"},
                         },
-                        {
-                            "name": "token",
-                            "in": "query",
-                            "required": False,
-                            "schema": {"type": "string"},
-                            "description": (
-                                "Alternative callback token. Required when SERVICE_CALLBACK_TOKEN is configured "
-                                "and the header is not used."
-                            ),
-                        },
                     ],
                     "security": [
                         {"PlantMonitorTokenHeader": []},
-                        {"PlantMonitorTokenQuery": []},
                     ],
                     "requestBody": {
                         "required": False,
@@ -273,11 +253,6 @@ def _openapi_document() -> dict:
                     "in": "header",
                     "name": "X-Plant-Monitor-Token",
                 },
-                "PlantMonitorTokenQuery": {
-                    "type": "apiKey",
-                    "in": "query",
-                    "name": "token",
-                },
             }
         },
     }
@@ -291,6 +266,30 @@ async def _json_or_empty(request: web.Request) -> dict:
     except (json.JSONDecodeError, UnicodeError, ValueError):
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def _callback_note(token: str) -> str:
+    if _token_configured(token):
+        return (
+            "Callers must send the callback token in the X-Plant-Monitor-Token header. "
+            "The token query parameter is not accepted."
+        )
+    return (
+        "SERVICE_CALLBACK_TOKEN is empty, so POST /water rejects every request "
+        "until a token is configured."
+    )
+
+
+def _header_token_matches(request: web.Request) -> bool:
+    configured = request.app[CALLBACK_TOKEN_KEY]
+    if not _token_configured(configured):
+        return False
+    supplied = request.headers.get("X-Plant-Monitor-Token", "")
+    return hmac.compare_digest(supplied, configured)
+
+
+def _token_configured(token: str) -> bool:
+    return bool(token.strip())
 
 
 def _coerce_seconds(value: object) -> int | None:

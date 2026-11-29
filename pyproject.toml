@@ -5,7 +5,7 @@ description = "Dockerized Home Assistant plant monitoring service."
 requires-python = ">=3.11"
 dependencies = [
   "aiohttp>=3.9.0",
-  "homelab-functions @ https://github.com/feocco/homelab-functions/archive/refs/heads/main.zip",
+  "homelab-functions @ https://github.com/feocco/homelab-functions/archive/13efe00e37d3b4e3c8a238304813eaeb528e00e3.zip",
   "python-dotenv>=1.0.0",
   "PyYAML>=6.0.0",
   "rich>=13.7.0",
