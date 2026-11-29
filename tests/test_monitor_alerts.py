@@ -1,14 +1,25 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
+from plant_monitor.ha import HomeAssistantClient
+from plant_monitor.models import (
+    EntityMap,
+    EntityState,
+    Issue,
+    PlantConfig,
+    PlantStatus,
+    ServiceConfig,
+    Severity,
+)
 from plant_monitor.monitor import (
     PlantMonitor,
     _alert_key,
     _next_alert_summary,
     _status_counts,
 )
-from plant_monitor.models import EntityMap, EntityState, Issue, PlantConfig, PlantStatus, ServiceConfig, Severity
+from plant_monitor.notify import Notifier
 from plant_monitor.runtime_state import RuntimeState
 from plant_monitor.watering import SensorReading, _watering_lookback_message
 
@@ -69,7 +80,9 @@ def test_next_alert_summary_reports_none_when_all_green() -> None:
     plant = _plant()
     status = PlantStatus(plant.id, Severity.GREEN, (), False, "green")
 
-    assert _next_alert_summary([plant], [status], RuntimeState(), repeat_hours=24, now=now) == "none"
+    assert (
+        _next_alert_summary([plant], [status], RuntimeState(), repeat_hours=24, now=now) == "none"
+    )
 
 
 def test_watering_lookback_message_reports_sensor_movement() -> None:
@@ -93,11 +106,11 @@ async def test_many_evaluations_send_one_condition_notification(tmp_path) -> Non
     monitor = PlantMonitor(
         _config(tmp_path / "state.json"),
         [plant],
-        _FakeHA(),
+        cast(HomeAssistantClient, _FakeHA()),
         RuntimeState(),
     )
     notifier = _FakeNotifier()
-    monitor.notifier = notifier
+    monitor.notifier = cast(Notifier, notifier)
     monitor.states = _states(moisture=20, updated=NOW)
 
     await monitor.evaluate_and_notify(now=NOW)

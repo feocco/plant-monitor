@@ -2,7 +2,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from plant_monitor.models import EntityState, PlantConfig, Severity, SpeciesThresholds, ThresholdRange
+from plant_monitor.models import (
+    EntityState,
+    PlantConfig,
+    Severity,
+    SpeciesThresholds,
+    ThresholdRange,
+)
 from plant_monitor.thresholds import DEFAULT_THRESHOLDS, SPECIES_THRESHOLDS
 
 STALE_ORANGE_HOURS = 12

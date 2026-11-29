@@ -61,7 +61,9 @@ def _print_table(plants: list[PlantConfig], statuses: list[PlantStatus]) -> None
     table.add_column("Water")
 
     for plant, status in zip(plants, statuses, strict=True):
-        display_issues = [issue for issue in status.issues if issue.sensor != "plant"] or list(status.issues)
+        display_issues = [issue for issue in status.issues if issue.sensor != "plant"] or list(
+            status.issues
+        )
         issues = "\n".join(issue.message.rstrip(".") for issue in display_issues) or "No issues"
         water = "recommended" if status.watering_recommended else ""
         table.add_row(

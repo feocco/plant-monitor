@@ -91,10 +91,7 @@ def _status_for_alert(
         record
         for record in active_records
         if record.plant_id == plant.id
-        and (
-            record in due_records
-            or (record.sensor == "humidity" and record.severity == "red")
-        )
+        and (record in due_records or (record.sensor == "humidity" and record.severity == "red"))
     ]
     return plant_statuses_from_conditions([plant], alert_records, watering_allowed)[0]
 

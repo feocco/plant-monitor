@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import logging
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,7 @@ SPECIES_HINTS = {
     "wandering_dude": ("wandering dude", "tradescantia", "wandering"),
 }
 
+
 async def discover(output_path: str | None = None, write: bool = False) -> None:
     config = load_service_config()
     setup_logging(config.log_level)
@@ -45,9 +47,7 @@ async def discover(output_path: str | None = None, write: bool = False) -> None:
         device_registry = _response_result(
             await ha.request({"type": "config/device_registry/list"})
         )
-        area_registry = _response_result(
-            await ha.request({"type": "config/area_registry/list"})
-        )
+        area_registry = _response_result(await ha.request({"type": "config/area_registry/list"}))
     finally:
         await ha.close()
 
@@ -167,7 +167,7 @@ def _sensor_only_plants(
     return sorted(proposals, key=lambda plant: plant["id"])
 
 
-def _configured_entity_ids(plants: object) -> set[str]:
+def _configured_entity_ids(plants: Iterable[PlantConfig]) -> set[str]:
     entity_ids: set[str] = set()
     for plant in plants:
         if plant.plant_entity:
@@ -196,9 +196,9 @@ def _device_sensor(
         if kind == "moisture" and device_class == "moisture":
             preferred = 0 if "soil_moisture" in entity_id or original_name == "soil moisture" else 1
             candidates.append((preferred, entity_id))
-        elif kind == "temperature" and device_class == "temperature":
-            candidates.append((0, entity_id))
-        elif kind == "battery" and device_class == "battery":
+        elif (kind == "temperature" and device_class == "temperature") or (
+            kind == "battery" and device_class == "battery"
+        ):
             candidates.append((0, entity_id))
     if not candidates:
         return None
@@ -224,7 +224,7 @@ def _slug(value: str) -> str:
 def _response_result(response: dict[str, Any]) -> list[dict[str, Any]]:
     result = response.get("result", response)
     if not isinstance(result, list):
-        raise ValueError("Home Assistant registry response was not a list")
+        raise TypeError("Home Assistant registry response was not a list")
     return result
 
 
@@ -359,8 +359,12 @@ def _entity_from_attributes(attributes: dict[str, Any], kind: str) -> str | None
     return None
 
 
-def _infer_sensor(plant_state: EntityState, raw_sensors: list[EntityState], kind: str) -> EntityState | None:
-    plant_tokens = _meaningful_tokens(plant_state.entity_id, plant_state.attributes.get("friendly_name", ""))
+def _infer_sensor(
+    plant_state: EntityState, raw_sensors: list[EntityState], kind: str
+) -> EntityState | None:
+    plant_tokens = _meaningful_tokens(
+        plant_state.entity_id, plant_state.attributes.get("friendly_name", "")
+    )
     hints = KIND_HINTS[kind]
     scored: list[tuple[int, EntityState]] = []
     for sensor in raw_sensors:
@@ -459,7 +463,9 @@ def _number(value: Any) -> float | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Discover Home Assistant plant objects.")
     parser.add_argument("--output", help="Output YAML path. Defaults to plants.discovered.yaml.")
-    parser.add_argument("--write", action="store_true", help="Write directly to CONFIG_PATH/plants.yaml.")
+    parser.add_argument(
+        "--write", action="store_true", help="Write directly to CONFIG_PATH/plants.yaml."
+    )
     args = parser.parse_args()
     asyncio.run(discover(output_path=args.output, write=args.write))
 

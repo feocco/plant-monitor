@@ -1,17 +1,25 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
+from plant_monitor.ha import HomeAssistantClient
 from plant_monitor.models import EntityState, ServiceConfig
 from plant_monitor.monitor import PlantMonitor
 from plant_monitor.runtime_state import RuntimeState
+from plant_monitor.web import CallbackServer
 
 
 async def test_run_connected_returns_when_ha_connection_closes(tmp_path: Path) -> None:
     ha = _FakeHA()
-    monitor = PlantMonitor(_config(tmp_path / "state.json"), [], ha, RuntimeState())
+    monitor = PlantMonitor(
+        _config(tmp_path / "state.json"),
+        [],
+        cast(HomeAssistantClient, ha),
+        RuntimeState(),
+    )
     callback_server = _FakeCallbackServer()
-    monitor.callback_server = callback_server
+    monitor.callback_server = cast(CallbackServer, callback_server)
 
     await monitor._run_connected()
 
@@ -24,9 +32,14 @@ async def test_run_connected_returns_when_ha_connection_closes(tmp_path: Path) -
 
 async def test_run_connected_cleans_up_when_startup_evaluation_fails(tmp_path: Path) -> None:
     ha = _FakeHA()
-    monitor = PlantMonitor(_config(tmp_path / "state.json"), [], ha, RuntimeState())
+    monitor = PlantMonitor(
+        _config(tmp_path / "state.json"),
+        [],
+        cast(HomeAssistantClient, ha),
+        RuntimeState(),
+    )
     callback_server = _FakeCallbackServer()
-    monitor.callback_server = callback_server
+    monitor.callback_server = cast(CallbackServer, callback_server)
 
     async def raise_after_callback_start(now=None):
         raise RuntimeError("notification failed")

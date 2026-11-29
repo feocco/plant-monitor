@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Awaitable, Callable
+from collections.abc import Awaitable, Callable
 
 from aiohttp import web
 
@@ -259,15 +259,9 @@ def _openapi_document() -> dict:
                         },
                     },
                     "responses": {
-                        "200": {
-                            "description": "Watering request accepted or completed."
-                        },
-                        "401": {
-                            "description": "Missing or invalid callback token."
-                        },
-                        "404": {
-                            "description": "Unknown plant id."
-                        },
+                        "200": {"description": "Watering request accepted or completed."},
+                        "401": {"description": "Missing or invalid callback token."},
+                        "404": {"description": "Unknown plant id."},
                     },
                 }
             },
@@ -294,7 +288,7 @@ async def _json_or_empty(request: web.Request) -> dict:
         return {}
     try:
         value = await request.json()
-    except Exception:
+    except (json.JSONDecodeError, UnicodeError, ValueError):
         return {}
     return value if isinstance(value, dict) else {}
 
@@ -302,7 +296,9 @@ async def _json_or_empty(request: web.Request) -> dict:
 def _coerce_seconds(value: object) -> int | None:
     if value is None or value == "":
         return None
+    if not isinstance(value, int | float | str):
+        return None
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except ValueError:
         return None

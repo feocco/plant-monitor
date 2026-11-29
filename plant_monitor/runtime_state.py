@@ -6,7 +6,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-
 SCHEDULED_JOBS_SCHEMA_VERSION = 1
 
 
@@ -61,7 +60,7 @@ class RuntimeState:
     samples: list[SensorSample] = field(default_factory=list)
 
     @classmethod
-    def load(cls, path: str | Path) -> "RuntimeState":
+    def load(cls, path: str | Path) -> RuntimeState:
         state_path = Path(path)
         if not state_path.exists():
             return cls()
@@ -116,17 +115,14 @@ class RuntimeState:
         state_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "last_watered_at": {
-                plant_id: value.isoformat()
-                for plant_id, value in self.last_watered_at.items()
+                plant_id: value.isoformat() for plant_id, value in self.last_watered_at.items()
             },
             "last_alert_label": self.last_alert_label,
             "last_alert_sent_at": {
-                plant_id: value.isoformat()
-                for plant_id, value in self.last_alert_sent_at.items()
+                plant_id: value.isoformat() for plant_id, value in self.last_alert_sent_at.items()
             },
             "alert_snoozed_until": {
-                plant_id: value.isoformat()
-                for plant_id, value in self.alert_snoozed_until.items()
+                plant_id: value.isoformat() for plant_id, value in self.alert_snoozed_until.items()
             },
             "last_weekly_key": self.last_weekly_key,
             "last_dry_run": self.last_dry_run,
@@ -219,4 +215,8 @@ def _datetime_or_none(value: object) -> datetime | None:
 
 
 def _float_or_none(value: object) -> float | None:
-    return None if value is None else float(value)
+    if value is None:
+        return None
+    if isinstance(value, int | float | str):
+        return float(value)
+    raise TypeError(f"Cannot read a float from {type(value).__name__}")

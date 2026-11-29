@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 from aiohttp import ClientError
 from homelab import HomeAssistantConfig, HomeAssistantWebSocketClient, websocket_url
@@ -107,13 +108,13 @@ def parse_entity_state(raw: dict[str, Any]) -> EntityState:
 def _parse_optional_datetime(value: str | None) -> datetime | None:
     if not value:
         return None
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return datetime.fromisoformat(value)
 
 
 def _parse_datetime(value: str | None) -> datetime:
     if not value:
         return datetime.now().astimezone()
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return datetime.fromisoformat(value)
 
 
 def _websocket_url(ha_url: str) -> str:

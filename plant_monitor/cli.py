@@ -12,9 +12,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="plant", description="Home Assistant plant monitor CLI.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    discover_parser = subparsers.add_parser("discover", help="Discover Home Assistant plant entities.")
-    discover_parser.add_argument("--output", help="Output YAML path. Defaults to plants.discovered.yaml.")
-    discover_parser.add_argument("--write", action="store_true", help="Write directly to CONFIG_PATH/plants.yaml.")
+    discover_parser = subparsers.add_parser(
+        "discover", help="Discover Home Assistant plant entities."
+    )
+    discover_parser.add_argument(
+        "--output", help="Output YAML path. Defaults to plants.discovered.yaml."
+    )
+    discover_parser.add_argument(
+        "--write", action="store_true", help="Write directly to CONFIG_PATH/plants.yaml."
+    )
 
     status_parser = subparsers.add_parser("status", help="Print current plant status.")
     status_parser.add_argument(

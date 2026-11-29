@@ -20,7 +20,9 @@ def test_discovery_uses_plant_entities_as_roots_and_ignores_noise() -> None:
             "41",
             {"friendly_name": "Soil Sensor Pothos Office Humidity"},
         ),
-        "switch.office_watering_kit": _state("switch.office_watering_kit", "off", {"friendly_name": "Office Watering Kit"}),
+        "switch.office_watering_kit": _state(
+            "switch.office_watering_kit", "off", {"friendly_name": "Office Watering Kit"}
+        ),
         "update.office_golden_pothos_firmware": _state(
             "update.office_golden_pothos_firmware",
             "off",
@@ -59,7 +61,9 @@ def test_discovery_preserves_watering_from_existing_local_config() -> None:
             species="golden_pothos",
             plant_entity="plant.office_golden_pothos",
             entities=EntityMap(moisture="sensor.reviewed_moisture"),
-            watering=WateringConfig(switch="switch.office_watering_kit", max_seconds=9, cooldown_hours=48),
+            watering=WateringConfig(
+                switch="switch.office_watering_kit", max_seconds=9, cooldown_hours=48
+            ),
         )
     }
 
@@ -90,9 +94,7 @@ def test_discovery_proposes_sensor_only_plant_from_device_registry() -> None:
     entity_registry = [
         _registry_entity("sensor.tinker_battery", "device-tinker", "Battery"),
         _registry_entity("sensor.tinker_moisture", "device-tinker", "Moisture"),
-        _registry_entity(
-            "sensor.tinker_soil_moisture", "device-tinker", "Soil moisture"
-        ),
+        _registry_entity("sensor.tinker_soil_moisture", "device-tinker", "Soil moisture"),
         _registry_entity("sensor.tinker_temperature", "device-tinker", "Temperature"),
     ]
     device_registry = [
@@ -152,9 +154,7 @@ def test_discovery_preserves_sensor_only_plant_already_in_reviewed_config() -> N
         states,
         existing,
         entity_registry=[
-            _registry_entity(
-                "sensor.existing_soil_moisture", "device-existing", "Soil moisture"
-            ),
+            _registry_entity("sensor.existing_soil_moisture", "device-existing", "Soil moisture"),
             _registry_entity("sensor.existing_battery", "device-existing", "Battery"),
         ],
         device_registry=[

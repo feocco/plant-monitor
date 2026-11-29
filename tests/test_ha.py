@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import pytest
 from aiohttp.client_exceptions import ClientConnectionResetError
-
 from plant_monitor.ha import HomeAssistantClient, _websocket_url, parse_entity_state
 from plant_monitor.models import ServiceConfig
 
 
 def test_websocket_url_from_http_url() -> None:
-    assert _websocket_url("http://homeassistant.local:8123") == "ws://homeassistant.local:8123/api/websocket"
+    assert (
+        _websocket_url("http://homeassistant.local:8123")
+        == "ws://homeassistant.local:8123/api/websocket"
+    )
 
 
 def test_websocket_url_from_https_url() -> None:

@@ -32,9 +32,7 @@ def test_condition_activates_only_after_hold_window() -> None:
     )
 
     active = active_condition_records(runtime)
-    assert [record.key for record in active] == [
-        "plant_ficus_altissima:moisture_low:red"
-    ]
+    assert [record.key for record in active] == ["plant_ficus_altissima:moisture_low:red"]
     assert due_phone_conditions(runtime, plant.id, 24, NOW + timedelta(hours=24))
 
 
@@ -56,9 +54,7 @@ def test_transient_missing_sensor_does_not_activate_unavailable_alert() -> None:
     )
 
     assert active_condition_records(runtime) == []
-    assert runtime.condition_records[
-        "plant_golden_pothos:battery_unavailable:red"
-    ].resolved_at
+    assert runtime.condition_records["plant_golden_pothos:battery_unavailable:red"].resolved_at
 
 
 def test_missing_sensor_activates_unavailable_alert_after_hold_window() -> None:
@@ -83,9 +79,7 @@ def test_missing_sensor_activates_unavailable_alert_after_hold_window() -> None:
     )
 
     active = active_condition_records(runtime)
-    assert [record.key for record in active] == [
-        "plant_golden_pothos:battery_unavailable:red"
-    ]
+    assert [record.key for record in active] == ["plant_golden_pothos:battery_unavailable:red"]
     assert due_phone_conditions(runtime, plant.id, 24, NOW + timedelta(hours=12))
 
 
@@ -245,9 +239,7 @@ def test_sample_history_retains_fourteen_days() -> None:
     plant = _plant("golden_pothos")
     runtime = RuntimeState()
     old = NOW - timedelta(days=15)
-    runtime.samples.append(
-        runtime_sample(old, plant.id, "moisture", "sensor.moisture", 30)
-    )
+    runtime.samples.append(runtime_sample(old, plant.id, "moisture", "sensor.moisture", 30))
 
     update_conditions([plant], _states(moisture=28, updated=NOW), runtime, NOW)
 

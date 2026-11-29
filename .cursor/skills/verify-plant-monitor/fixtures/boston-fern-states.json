@@ -1,0 +1,37 @@
+{
+  "plant_id": "boston_fern",
+  "plant_name": "Boston Fern",
+  "location": "Bathroom",
+  "states": [
+    {
+      "entity_id": "sensor.boston_fern_moisture",
+      "state": "55",
+      "attributes": {"unit_of_measurement": "%", "friendly_name": "Boston Fern moisture"}
+    },
+    {
+      "entity_id": "sensor.boston_fern_temperature",
+      "state": "70",
+      "attributes": {"unit_of_measurement": "°F", "friendly_name": "Boston Fern temperature"}
+    },
+    {
+      "entity_id": "sensor.boston_fern_humidity",
+      "state": "60",
+      "attributes": {"unit_of_measurement": "%", "friendly_name": "Boston Fern humidity"}
+    },
+    {
+      "entity_id": "sensor.boston_fern_battery",
+      "state": "8",
+      "attributes": {"unit_of_measurement": "%", "friendly_name": "Boston Fern battery"}
+    },
+    {
+      "entity_id": "sensor.boston_fern_illuminance",
+      "state": "200",
+      "attributes": {"unit_of_measurement": "lx", "friendly_name": "Boston Fern illuminance"}
+    },
+    {
+      "entity_id": "switch.boston_fern_pump",
+      "state": "off",
+      "attributes": {"friendly_name": "Boston Fern pump"}
+    }
+  ]
+}

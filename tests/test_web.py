@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from aiohttp.test_utils import TestClient, TestServer
-
 from plant_monitor.web import create_app
 
 
