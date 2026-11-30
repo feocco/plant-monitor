@@ -22,10 +22,21 @@ TEMPERATURE_MILD_HOLD = timedelta(hours=24)
 TEMPERATURE_EXTREME_HOLD = timedelta(hours=2)
 HUMIDITY_HOLD = timedelta(hours=24)
 UNAVAILABLE_HOLD = timedelta(hours=12)
+UNAVAILABLE_REPEAT = timedelta(days=7)
 HARD_TEMPERATURE_LOW = 50.0
 HARD_TEMPERATURE_HIGH = 95.0
 HIGH_BRIGHTNESS_LX = 2000.0
 UNAVAILABLE_STATES = {"unknown", "unavailable"}
+OFFLINE_ALERT = "sensor offline, check the battery"
+
+
+def is_unavailable_kind(kind: str) -> bool:
+    return kind.endswith("_unavailable")
+
+
+def is_unavailable_issue(issue: Issue) -> bool:
+    return OFFLINE_ALERT in issue.message.lower() or "unavailable" in issue.message.lower()
+
 
 MOISTURE_LOW_HOLDS = {
     "boston_fern": {
@@ -144,7 +155,8 @@ def plant_statuses_from_conditions(
             Issue(_severity_from_label(record.severity), record.sensor, record.message)
             for record in sorted(records, key=lambda item: item.severity, reverse=True)
         )
-        label = max((issue.severity for issue in issues), default=Severity.GREEN)
+        health_issues = tuple(issue for issue in issues if not is_unavailable_issue(issue))
+        label = max((issue.severity for issue in health_issues), default=Severity.GREEN)
         watering_recommended = any(
             record.watering_candidate and watering_allowed.get(plant.id, False)
             for record in records
@@ -176,9 +188,10 @@ def due_phone_conditions(
             continue
         if record.suppressed_until and now < record.suppressed_until.astimezone(UTC):
             continue
+        interval = UNAVAILABLE_REPEAT if is_unavailable_kind(record.kind) else repeat
         if (
             record.last_notified_at is None
-            or now - record.last_notified_at.astimezone(UTC) >= repeat
+            or now - record.last_notified_at.astimezone(UTC) >= interval
         ):
             due.append(record)
     return due
@@ -245,7 +258,7 @@ def _freshness_candidates(
                     kind=kind,
                     sensor=sensor,
                     severity=Severity.RED,
-                    message=f"{sensor} sensor {entity_id} {status}.",
+                    message=f"{OFFLINE_ALERT} ({sensor} sensor {entity_id} {status}).",
                     value=None,
                     hold=UNAVAILABLE_HOLD,
                     phone_alert=True,
@@ -636,6 +649,9 @@ def _status_summary(
     watering_recommended: bool,
 ) -> str:
     if label == Severity.GREEN and not watering_recommended:
+        offline = [issue.message.rstrip(".") for issue in issues if is_unavailable_issue(issue)]
+        if offline:
+            return f"{plant.location} {plant.name}: {'; '.join(offline[:3])}."
         return f"{plant.location} {plant.name}: green."
     fragments = [issue.message.rstrip(".") for issue in issues[:3]]
     if watering_recommended:

@@ -99,6 +99,9 @@ Phone alerts are intentionally quiet:
 - Candidates become active only after their hold window passes.
 - Missing or `unavailable` sensor states must persist for 12 hours before
   they can trigger a phone alert, which filters short connectivity dropouts.
+  That alert is "sensor offline, check the battery", sent once per outage and
+  then at most weekly until the sensor reports again. It does not set the
+  plant status to RED. RED stays reserved for real readings.
 - Freshness uses Home Assistant `last_reported` when available, falling back to
   `last_updated`. Battery percentage can remain unchanged for a long time, so a
   stale battery timestamp is ignored when another sensor for the same plant is

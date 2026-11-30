@@ -81,6 +81,14 @@ def test_missing_sensor_activates_unavailable_alert_after_hold_window() -> None:
     active = active_condition_records(runtime)
     assert [record.key for record in active] == ["plant_golden_pothos:battery_unavailable:red"]
     assert due_phone_conditions(runtime, plant.id, 24, NOW + timedelta(hours=12))
+    statuses = plant_statuses_from_conditions([plant], active)
+    assert statuses[0].label is Severity.GREEN
+    assert "sensor offline, check the battery" in statuses[0].issues[0].message
+    mark_notified(active, NOW + timedelta(hours=12))
+    assert due_phone_conditions(runtime, plant.id, 24, NOW + timedelta(hours=36)) == []
+    assert due_phone_conditions(
+        runtime, plant.id, 24, NOW + timedelta(hours=12) + timedelta(days=7)
+    )
 
 
 def test_stale_battery_is_suppressed_when_other_plant_sensors_are_fresh() -> None:
