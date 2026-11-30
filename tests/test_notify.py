@@ -10,7 +10,7 @@ from plant_monitor.models import (
     Severity,
     WateringConfig,
 )
-from plant_monitor.notify import Notifier, format_digest
+from plant_monitor.notify import Notifier, format_digest, urgent_title
 
 
 async def test_send_urgent_maps_actions_to_homelab_buttons() -> None:
@@ -53,6 +53,37 @@ async def test_send_urgent_maps_actions_to_homelab_buttons() -> None:
         token="secret",
         timeout=2,
     )
+
+
+async def test_send_urgent_uses_offline_title_instead_of_red() -> None:
+    plant = _plant("pothos", "Golden Pothos", "Office shelf")
+    status = PlantStatus(
+        plant_id=plant.id,
+        label=Severity.GREEN,
+        issues=(
+            Issue(
+                Severity.RED,
+                "moisture",
+                "sensor offline, check the battery (moisture sensor sensor.moisture reported unavailable).",
+            ),
+        ),
+        watering_recommended=False,
+        summary="",
+    )
+    assert (
+        urgent_title(plant, status)
+        == "sensor offline, check the battery: Office shelf Golden Pothos"
+    )
+    notifier = Notifier("/lovelace/plants")
+
+    with patch("plant_monitor.notify.notify_joe") as notify_joe:
+        await notifier.send_urgent(plant, status)
+
+    assert (
+        notify_joe.call_args.args[0]
+        == "sensor offline, check the battery: Office shelf Golden Pothos"
+    )
+    assert not notify_joe.call_args.args[0].startswith("RED:")
 
 
 async def test_watering_result_preserves_tag_and_group_without_dashboard_actions() -> None:

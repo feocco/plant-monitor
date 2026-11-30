@@ -122,6 +122,115 @@ async def test_many_evaluations_send_one_condition_notification(tmp_path) -> Non
     assert notifier.urgent == [("office_shelf_golden_pothos", Severity.RED)]
 
 
+async def test_seven_days_unavailable_sends_at_most_two_offline_alerts(tmp_path) -> None:
+    plant = _plant()
+    monitor = PlantMonitor(
+        _config(tmp_path / "state.json"),
+        [plant],
+        cast(HomeAssistantClient, _FakeHA()),
+        RuntimeState(),
+    )
+    notifier = _FakeNotifier()
+    monitor.notifier = cast(Notifier, notifier)
+    monitor.states = _unavailable_states(NOW)
+
+    await monitor.evaluate_and_notify(now=NOW)
+    assert notifier.urgent == []
+
+    start = NOW + timedelta(hours=12)
+    await monitor.evaluate_and_notify(now=start)
+    statuses = await monitor.evaluate_and_notify(now=start)
+    assert statuses[0].label is not Severity.RED
+    assert len(notifier.urgent) == 1
+    assert notifier.urgent[0][1] is not Severity.RED
+    assert notifier.titles[0].startswith("sensor offline, check the battery")
+    assert "RED:" not in notifier.titles[0]
+
+    now = start
+    for _day in range(7):
+        now = now + timedelta(days=1)
+        monitor.states = _unavailable_states(now)
+        await monitor.evaluate_and_notify(now=now)
+
+    assert 1 <= len(notifier.urgent) <= 2
+    assert all(title.startswith("sensor offline, check the battery") for title in notifier.titles)
+    assert all(label is not Severity.RED for _, label in notifier.urgent)
+
+
+async def test_unavailable_sensor_alerts_again_after_it_returns_and_drops(tmp_path) -> None:
+    plant = _plant()
+    monitor = PlantMonitor(
+        _config(tmp_path / "state.json"),
+        [plant],
+        cast(HomeAssistantClient, _FakeHA()),
+        RuntimeState(),
+    )
+    notifier = _FakeNotifier()
+    monitor.notifier = cast(Notifier, notifier)
+
+    monitor.states = _unavailable_states(NOW)
+    await monitor.evaluate_and_notify(now=NOW)
+    await monitor.evaluate_and_notify(now=NOW + timedelta(hours=12))
+    assert len(notifier.urgent) == 1
+
+    recovered = NOW + timedelta(hours=13)
+    monitor.states = _states(moisture=40, updated=recovered)
+    await monitor.evaluate_and_notify(now=recovered)
+    assert len(notifier.urgent) == 1
+
+    second_outage = recovered + timedelta(minutes=1)
+    monitor.states = _unavailable_states(second_outage)
+    await monitor.evaluate_and_notify(now=second_outage)
+    assert len(notifier.urgent) == 1
+
+    await monitor.evaluate_and_notify(now=second_outage + timedelta(hours=12))
+    assert len(notifier.urgent) == 2
+    assert all(title.startswith("sensor offline, check the battery") for title in notifier.titles)
+
+
+async def test_real_red_reading_still_uses_red_title_and_daily_repeat(tmp_path) -> None:
+    plant = _plant(species="ficus_altissima")
+    monitor = PlantMonitor(
+        _config(tmp_path / "state.json"),
+        [plant],
+        cast(HomeAssistantClient, _FakeHA()),
+        RuntimeState(),
+    )
+    notifier = _FakeNotifier()
+    monitor.notifier = cast(Notifier, notifier)
+    monitor.states = _states(moisture=20, updated=NOW)
+    await monitor.evaluate_and_notify(now=NOW)
+    await monitor.evaluate_and_notify(now=NOW + timedelta(hours=24))
+    assert notifier.urgent == [("office_shelf_golden_pothos", Severity.RED)]
+    assert notifier.titles == ["RED: Office shelf Golden Pothos"]
+
+    monitor.states = _states(moisture=19, updated=NOW + timedelta(hours=48))
+    await monitor.evaluate_and_notify(now=NOW + timedelta(hours=48))
+    assert notifier.urgent == [
+        ("office_shelf_golden_pothos", Severity.RED),
+        ("office_shelf_golden_pothos", Severity.RED),
+    ]
+    assert all(title.startswith("RED:") for title in notifier.titles)
+
+
+def _unavailable_states(updated: datetime) -> dict[str, EntityState]:
+    return {
+        entity_id: EntityState(
+            entity_id=entity_id,
+            state="unavailable",
+            attributes={},
+            last_changed=updated,
+            last_updated=updated,
+        )
+        for entity_id in (
+            "sensor.moisture",
+            "sensor.temperature",
+            "sensor.humidity",
+            "sensor.battery",
+        )
+    }
+
+
 def _plant(species: str = "golden_pothos") -> PlantConfig:
     return PlantConfig(
         id="office_shelf_golden_pothos",
@@ -165,9 +274,15 @@ class _FakeHA:
 class _FakeNotifier:
     def __init__(self) -> None:
         self.urgent: list[tuple[str, Severity]] = []
+        self.titles: list[str] = []
+        self.messages: list[str] = []
 
     async def send_urgent(self, plant: PlantConfig, status: PlantStatus, message=None) -> None:
+        from plant_monitor.notify import urgent_message, urgent_title
+
         self.urgent.append((plant.id, status.label))
+        self.titles.append(urgent_title(plant, status))
+        self.messages.append(message or urgent_message(status))
 
 
 def _config(state_path) -> ServiceConfig:

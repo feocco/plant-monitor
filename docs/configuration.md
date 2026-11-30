@@ -43,8 +43,10 @@ ALERT_REPEAT_HOURS=24
 ```
 
 Unavailable, unknown, or missing sensor states must persist for 12 hours before
-they can send an urgent phone notification. This keeps short IoT connectivity
-dropouts from paging like real plant-health problems.
+they can send a phone notification. The first alert is "sensor offline, check
+the battery", not RED. It stays quiet until that sensor reports again, except
+for a weekly reminder. RED is reserved for real plant readings such as low
+moisture.
 
 Callback and health server:
 

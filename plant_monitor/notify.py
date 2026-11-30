@@ -5,6 +5,7 @@ from typing import Any
 
 from homelab import notify_joe
 
+from plant_monitor.condition_engine import is_unavailable_issue
 from plant_monitor.models import PlantConfig, PlantStatus, Severity
 
 WATER_ACTION_PREFIX = "PLANT_WATER::"
@@ -31,7 +32,7 @@ class Notifier:
         status: PlantStatus,
         message: str | None = None,
     ) -> None:
-        title = f"{status.label.label.upper()}: {plant.location} {plant.name}"
+        title = urgent_title(plant, status)
         buttons = self._dashboard_buttons()
         buttons.append(
             {
@@ -133,6 +134,16 @@ def overall_label(statuses: list[PlantStatus]) -> Severity:
     return max((status.label for status in statuses), default=Severity.GREEN)
 
 
+def urgent_title(plant: PlantConfig, status: PlantStatus) -> str:
+    if offline_only(status):
+        return f"sensor offline, check the battery: {plant.location} {plant.name}"
+    return f"{status.label.label.upper()}: {plant.location} {plant.name}"
+
+
+def offline_only(status: PlantStatus) -> bool:
+    return bool(status.issues) and all(is_unavailable_issue(issue) for issue in status.issues)
+
+
 def format_digest(plants: list[PlantConfig], statuses: list[PlantStatus]) -> str:
     counts = {
         Severity.RED: sum(1 for status in statuses if status.label == Severity.RED),
@@ -143,6 +154,9 @@ def format_digest(plants: list[PlantConfig], statuses: list[PlantStatus]) -> str
         f"RED {counts[Severity.RED]} | ORANGE {counts[Severity.ORANGE]} | GREEN {counts[Severity.GREEN]}"
     ]
     plant_by_id = {plant.id: plant for plant in plants}
+    offline_statuses = [
+        status for status in statuses if any(is_unavailable_issue(issue) for issue in status.issues)
+    ]
     for status in sorted(statuses, key=lambda item: item.label, reverse=True):
         if status.label == Severity.GREEN:
             continue
@@ -153,6 +167,12 @@ def format_digest(plants: list[PlantConfig], statuses: list[PlantStatus]) -> str
             lines.append(f"- {issue.message.rstrip('.')}")
         if status.watering_recommended:
             lines.append("- watering recommended")
+    if offline_statuses:
+        lines.append("")
+        lines.append("Offline sensors (not RED)")
+        for status in offline_statuses:
+            plant = plant_by_id[status.plant_id]
+            lines.append(f"- {plant.location} {plant.name}: sensor offline, check the battery")
     if len(lines) == 1:
         lines.append("")
         lines.append("All monitored plants are green.")

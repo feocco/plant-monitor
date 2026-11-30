@@ -6,7 +6,9 @@ from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from plant_monitor.condition_engine import (
+    UNAVAILABLE_REPEAT,
     active_condition_records,
+    is_unavailable_kind,
     mark_notified,
     plant_statuses_from_conditions,
     update_conditions,
@@ -310,9 +312,12 @@ def _next_alert_summary(
             if record.last_notified_at is None:
                 next_times.append(now)
                 continue
-            next_times.append(
-                record.last_notified_at.astimezone(UTC) + timedelta(hours=repeat_hours)
+            interval = (
+                UNAVAILABLE_REPEAT
+                if is_unavailable_kind(record.kind)
+                else timedelta(hours=repeat_hours)
             )
+            next_times.append(record.last_notified_at.astimezone(UTC) + interval)
         return _format_next_alert(next_times, now)
 
     for plant, status in zip(plants, statuses, strict=True):
@@ -369,7 +374,7 @@ def _issue_key(issue) -> str:
         return f"{issue.sensor}:low"
     if " is high " in message:
         return f"{issue.sensor}:high"
-    if "unavailable" in message:
+    if "sensor offline, check the battery" in message or "unavailable" in message:
         return f"{issue.sensor}:unavailable"
     if issue.sensor == "plant":
         return "plant:problem"
