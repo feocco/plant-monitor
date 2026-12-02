@@ -5,6 +5,8 @@ import logging
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+from aiohttp import ClientConnectionError, WSServerHandshakeError
+
 from plant_monitor.condition_engine import (
     UNAVAILABLE_REPEAT,
     active_condition_records,
@@ -67,9 +69,25 @@ class PlantMonitor:
             self.watering.handle_water_request,
         )
         self._plant_by_id = {plant.id: plant for plant in plants}
+        self._reconnect_episode = False
 
     def _set_states(self, states: dict[str, EntityState]) -> None:
         self.states = states
+
+    def _note_reconnect_failure(self, exc: Exception) -> None:
+        if self._reconnect_episode:
+            return
+        self._reconnect_episode = True
+        LOGGER.warning(
+            "Home Assistant WebSocket unavailable (%s); retrying",
+            type(exc).__name__,
+        )
+
+    def _note_reconnect_recovery(self) -> None:
+        if not self._reconnect_episode:
+            return
+        self._reconnect_episode = False
+        LOGGER.info("Home Assistant WebSocket reconnected")
 
     async def run(self) -> None:
         while True:
@@ -77,14 +95,18 @@ class PlantMonitor:
                 await self._run_connected()
             except asyncio.CancelledError:
                 raise
-            except Exception:
-                LOGGER.exception("Monitor crashed; reconnecting soon")
+            except Exception as exc:
+                if _is_reconnect_failure(exc):
+                    self._note_reconnect_failure(exc)
+                else:
+                    LOGGER.exception("Monitor crashed; reconnecting soon")
                 await asyncio.sleep(15)
 
     async def _run_connected(self) -> None:
         tasks: list[asyncio.Task] = []
         try:
             await self.ha.connect()
+            self._note_reconnect_recovery()
             self.states = await self.ha.get_states()
             await self.ha.subscribe_events("state_changed")
             await self.ha.subscribe_events("mobile_app_notification_action")
@@ -272,6 +294,11 @@ class PlantMonitor:
                 now=now,
             ).allowed
         return allowed
+
+
+def _is_reconnect_failure(exc: BaseException) -> bool:
+    # Socket failures from the Home Assistant client. Other exceptions stay errors.
+    return isinstance(exc, (ClientConnectionError, WSServerHandshakeError))
 
 
 def _alert_key(status: PlantStatus) -> str:
