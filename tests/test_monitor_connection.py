@@ -26,8 +26,9 @@ async def test_run_connected_returns_when_ha_connection_closes(tmp_path: Path) -
     assert ha.connected
     assert ha.subscriptions == ["state_changed", "mobile_app_notification_action"]
     assert ha.closed
-    assert callback_server.started
-    assert callback_server.stopped
+    assert not callback_server.started
+    assert not callback_server.stopped
+    assert not monitor.ha_connected
 
 
 async def test_run_connected_cleans_up_when_startup_evaluation_fails(tmp_path: Path) -> None:
@@ -53,9 +54,64 @@ async def test_run_connected_cleans_up_when_startup_evaluation_fails(tmp_path: P
     else:
         raise AssertionError("expected startup failure")
 
-    assert callback_server.started
-    assert callback_server.stopped
+    assert not callback_server.started
+    assert not callback_server.stopped
     assert ha.closed
+    assert not monitor.ha_connected
+
+
+async def test_health_server_answers_degraded_while_ha_is_unreachable(tmp_path: Path) -> None:
+    import asyncio
+
+    ha = _FakeHA()
+
+    async def refuse() -> None:
+        raise ConnectionError("Home Assistant unreachable")
+
+    ha.connect = refuse
+    monitor = PlantMonitor(
+        _config(tmp_path / "state.json"),
+        [],
+        cast(HomeAssistantClient, ha),
+        RuntimeState(),
+    )
+    callback_server = _FakeCallbackServer()
+    monitor.callback_server = cast(CallbackServer, callback_server)
+
+    task = asyncio.create_task(monitor.run())
+    await asyncio.sleep(0.05)
+    assert callback_server.started
+    assert not callback_server.stopped
+    assert not monitor.ha_connected
+    assert not task.done()
+
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    assert callback_server.stopped
+
+
+async def test_health_reports_connected_after_startup(tmp_path: Path) -> None:
+    ha = _FakeHA()
+    monitor = PlantMonitor(
+        _config(tmp_path / "state.json"),
+        [],
+        cast(HomeAssistantClient, ha),
+        RuntimeState(),
+    )
+    monitor.callback_server = cast(CallbackServer, _FakeCallbackServer())
+    seen: list[bool] = []
+
+    async def record(now=None):
+        seen.append(monitor.ha_connected)
+        return []
+
+    monitor.evaluate_and_notify = record
+    await monitor._run_connected()
+    assert seen == [True]
+    assert not monitor.ha_connected
 
 
 class _FakeHA:

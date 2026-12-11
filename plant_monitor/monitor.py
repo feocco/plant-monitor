@@ -67,28 +67,34 @@ class PlantMonitor:
             self.watering.handle_water_request,
         )
         self._plant_by_id = {plant.id: plant for plant in plants}
+        self.ha_connected = False
+        self.callback_server.ha_connected = lambda: self.ha_connected
 
     def _set_states(self, states: dict[str, EntityState]) -> None:
         self.states = states
 
     async def run(self) -> None:
-        while True:
-            try:
-                await self._run_connected()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                LOGGER.exception("Monitor crashed; reconnecting soon")
-                await asyncio.sleep(15)
+        await self.callback_server.start()
+        try:
+            while True:
+                try:
+                    await self._run_connected()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    LOGGER.exception("Monitor crashed; reconnecting soon")
+                    await asyncio.sleep(15)
+        finally:
+            await self.callback_server.stop()
 
     async def _run_connected(self) -> None:
         tasks: list[asyncio.Task] = []
         try:
             await self.ha.connect()
             self.states = await self.ha.get_states()
+            self.ha_connected = True
             await self.ha.subscribe_events("state_changed")
             await self.ha.subscribe_events("mobile_app_notification_action")
-            await self.callback_server.start()
             if (
                 self.state.last_dry_run is not False
                 and not self.config.dry_run
@@ -112,11 +118,11 @@ class PlantMonitor:
             if ha_closed_task in done:
                 LOGGER.info("Home Assistant WebSocket closed; reconnecting")
         finally:
+            self.ha_connected = False
             for task in tasks:
                 if not task.done():
                     task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-            await self.callback_server.stop()
             await self.ha.close()
 
     async def handle_event(self, event: dict) -> None:

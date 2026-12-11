@@ -9,7 +9,9 @@ from aiohttp import web
 
 LOGGER = logging.getLogger(__name__)
 WaterCallback = Callable[[str, int | None], Awaitable[tuple[int, dict]]]
+HealthStatus = Callable[[], bool]
 CALLBACK_TOKEN_KEY: web.AppKey[str] = web.AppKey("callback_token")
+HA_CONNECTED_KEY: web.AppKey[HealthStatus] = web.AppKey("ha_connected")
 WATER_CALLBACK_KEY: web.AppKey[WaterCallback] = web.AppKey("water_callback")
 
 
@@ -20,15 +22,21 @@ class CallbackServer:
         port: int,
         token: str,
         water_callback: WaterCallback,
+        ha_connected: HealthStatus | None = None,
     ) -> None:
         self.host = host
         self.port = port
         self.token = token
         self.water_callback = water_callback
+        self.ha_connected = ha_connected
         self._runner: web.AppRunner | None = None
 
     async def start(self) -> None:
-        app = create_app(token=self.token, water_callback=self.water_callback)
+        app = create_app(
+            token=self.token,
+            water_callback=self.water_callback,
+            ha_connected=self.ha_connected,
+        )
         self._runner = web.AppRunner(app)
         await self._runner.setup()
         site = web.TCPSite(self._runner, self.host, self.port)
@@ -41,9 +49,14 @@ class CallbackServer:
             self._runner = None
 
 
-def create_app(token: str, water_callback: WaterCallback) -> web.Application:
+def create_app(
+    token: str,
+    water_callback: WaterCallback,
+    ha_connected: HealthStatus | None = None,
+) -> web.Application:
     app = web.Application()
     app[CALLBACK_TOKEN_KEY] = token
+    app[HA_CONNECTED_KEY] = ha_connected or (lambda: True)
     app[WATER_CALLBACK_KEY] = water_callback
     app.add_routes(
         [
@@ -57,6 +70,11 @@ def create_app(token: str, water_callback: WaterCallback) -> web.Application:
 
 
 async def _health(request: web.Request) -> web.Response:
+    if not request.app[HA_CONNECTED_KEY]():
+        return web.json_response(
+            {"ok": False, "status": "degraded", "home_assistant": "disconnected"},
+            status=503,
+        )
     return web.json_response({"ok": True})
 
 
@@ -133,6 +151,7 @@ async def _docs(request: web.Request) -> web.Response:
       <section class="endpoint">
         <h2>GET /health</h2>
         <p>Readiness endpoint used by local runtime checks and homelab health probes.</p>
+        <p>Returns HTTP 200 with <code>{{"ok": true}}</code> while the Home Assistant WebSocket is connected. While Home Assistant is unreachable it returns HTTP 503 with <code>status: degraded</code>; the server keeps answering and the monitor keeps retrying.</p>
         <pre>{{"ok": true}}</pre>
       </section>
 
@@ -185,7 +204,7 @@ def _openapi_document() -> dict:
                     "summary": "Health check",
                     "responses": {
                         "200": {
-                            "description": "Service is running.",
+                            "description": "Service is running and connected to Home Assistant.",
                             "content": {
                                 "application/json": {
                                     "schema": {

@@ -145,3 +145,25 @@ def _recording_callback(
 
 async def _water_callback(plant_id: str, seconds: int | None) -> tuple[int, dict]:
     return 202, {"plant_id": plant_id, "seconds": seconds}
+
+
+async def test_health_reports_degraded_while_home_assistant_is_disconnected() -> None:
+    app = create_app(token="", water_callback=_water_callback, ha_connected=lambda: False)
+    async with TestServer(app) as server, TestClient(server) as client:
+        response = await client.get("/health")
+
+        assert response.status == 503
+        assert await response.json() == {
+            "ok": False,
+            "status": "degraded",
+            "home_assistant": "disconnected",
+        }
+
+
+async def test_health_returns_ok_while_home_assistant_is_connected() -> None:
+    app = create_app(token="", water_callback=_water_callback, ha_connected=lambda: True)
+    async with TestServer(app) as server, TestClient(server) as client:
+        response = await client.get("/health")
+
+        assert response.status == 200
+        assert await response.json() == {"ok": True}
