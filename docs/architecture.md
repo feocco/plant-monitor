@@ -97,6 +97,9 @@ Phone alerts are intentionally quiet:
 
 - Raw readings create condition candidates immediately.
 - Candidates become active only after their hold window passes.
+- Missing, `unknown`, or `unavailable` sensor states are treated as no data.
+  They do not resolve an active reading condition. A real recovered reading
+  is what resolves it.
 - Missing or `unavailable` sensor states must persist for 12 hours before
   they can trigger a phone alert, which filters short connectivity dropouts.
   That alert is "sensor offline, check the battery", sent once per outage and
@@ -109,6 +112,8 @@ Phone alerts are intentionally quiet:
 - Notifications send on activation, repeat cadence, or severity-relevant active
   conditions.
 - Numeric drift inside the same active condition does not keep retriggering.
+- `last_notified_at` stays with the plant and condition across a resolve and
+  recreate, so a RED that returns inside the repeat window does not push again.
 - Lower-priority observations can appear in status or weekly digest without
   becoming immediate phone alerts.
 
