@@ -97,6 +97,9 @@ Phone alerts are intentionally quiet:
 
 - Raw readings create condition candidates immediately.
 - Candidates become active only after their hold window passes.
+- Missing, `unknown`, `unavailable`, or other non-numeric sensor states are
+  treated as no data. They do not resolve an active reading condition. A real
+  recovered reading is what resolves it.
 - Missing or `unavailable` sensor states must persist for 12 hours before
   they can trigger a phone alert, which filters short connectivity dropouts.
   That alert is "sensor offline, check the battery", sent once per outage and

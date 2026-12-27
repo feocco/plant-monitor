@@ -28,6 +28,17 @@ HARD_TEMPERATURE_HIGH = 95.0
 HIGH_BRIGHTNESS_LX = 2000.0
 UNAVAILABLE_STATES = {"unknown", "unavailable"}
 OFFLINE_ALERT = "sensor offline, check the battery"
+READING_KINDS = {
+    "moisture_low",
+    "moisture_high",
+    "temperature_low",
+    "temperature_high",
+    "temperature_extreme_low",
+    "temperature_extreme_high",
+    "humidity_low",
+    "humidity_high",
+    "battery_low",
+}
 
 
 def is_unavailable_kind(kind: str) -> bool:
@@ -106,7 +117,7 @@ def update_conditions(
     now = _aware(now)
     record_samples(plants, states, runtime, now)
     candidates = condition_candidates(plants, states, runtime, now)
-    _reconcile_condition_records(runtime, candidates, now)
+    _reconcile_condition_records(runtime, candidates, now, plants, states)
     _prune_condition_records(runtime, now)
     return candidates
 
@@ -567,11 +578,16 @@ def _reconcile_condition_records(
     runtime: RuntimeState,
     candidates: list[ConditionCandidate],
     now: datetime,
+    plants: list[PlantConfig],
+    states: dict[str, EntityState],
 ) -> None:
     candidate_by_key = {candidate.key: candidate for candidate in candidates}
+    plants_by_id = {plant.id: plant for plant in plants}
 
     for key, record in list(runtime.condition_records.items()):
         if key not in candidate_by_key and record.resolved_at is None:
+            if _reading_has_no_data(record, plants_by_id, states):
+                continue
             record.resolved_at = now
 
     for candidate in candidates:
@@ -605,6 +621,22 @@ def _reconcile_condition_records(
             and now - record.first_seen_at.astimezone(UTC) >= candidate.hold
         ):
             record.active_since = now
+
+
+def _reading_has_no_data(
+    record: ConditionRecord,
+    plants_by_id: dict[str, PlantConfig],
+    states: dict[str, EntityState],
+) -> bool:
+    if record.kind not in READING_KINDS:
+        return False
+    plant = plants_by_id.get(record.plant_id)
+    if plant is None:
+        return False
+    entity_id = getattr(plant.entities, record.sensor, None)
+    if not entity_id:
+        return False
+    return numeric_state(states.get(entity_id)) is None
 
 
 def _prune_condition_records(runtime: RuntimeState, now: datetime) -> None:
