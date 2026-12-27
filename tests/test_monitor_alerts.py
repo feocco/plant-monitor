@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
@@ -213,6 +214,62 @@ async def test_real_red_reading_still_uses_red_title_and_daily_repeat(tmp_path) 
     assert all(title.startswith("RED:") for title in notifier.titles)
 
 
+async def test_restart_while_red_sends_at_most_one_push(tmp_path) -> None:
+    plant = _ficus_plant()
+    state_path = tmp_path / "state.json"
+    notified_at = datetime.now(UTC)
+    first = PlantMonitor(
+        _config(state_path),
+        [plant],
+        cast(HomeAssistantClient, _FakeHA()),
+        RuntimeState(),
+    )
+    first_notifier = _YieldingNotifier()
+    first.notifier = cast(Notifier, first_notifier)
+    first.states = _ficus_red_states(notified_at)
+    await first.evaluate_and_notify(now=notified_at)
+    assert first_notifier.titles == ["RED: Sun room Ficus Altissima"]
+
+    restarted = PlantMonitor(
+        _config(state_path),
+        [plant],
+        cast(HomeAssistantClient, _FakeHA()),
+        RuntimeState.load(state_path),
+    )
+    restarted_notifier = _YieldingNotifier()
+    restarted.notifier = cast(Notifier, restarted_notifier)
+    restarted.states = _ficus_red_states(datetime.now(UTC))
+    await _restart_event_burst(restarted)
+    assert restarted_notifier.urgent == []
+
+    due_path = tmp_path / "due-state.json"
+    due_at = datetime.now(UTC) - timedelta(hours=25)
+    due_first = PlantMonitor(
+        _config(due_path),
+        [plant],
+        cast(HomeAssistantClient, _FakeHA()),
+        RuntimeState(),
+    )
+    due_first_notifier = _YieldingNotifier()
+    due_first.notifier = cast(Notifier, due_first_notifier)
+    due_first.states = _ficus_red_states(due_at)
+    await due_first.evaluate_and_notify(now=due_at)
+    assert due_first_notifier.titles == ["RED: Sun room Ficus Altissima"]
+
+    due_restart = PlantMonitor(
+        _config(due_path),
+        [plant],
+        cast(HomeAssistantClient, _FakeHA()),
+        RuntimeState.load(due_path),
+    )
+    due_notifier = _YieldingNotifier()
+    due_restart.notifier = cast(Notifier, due_notifier)
+    due_restart.states = _ficus_red_states(datetime.now(UTC))
+    await _restart_event_burst(due_restart)
+    assert len(due_notifier.urgent) <= 1
+    assert due_notifier.titles == ["RED: Sun room Ficus Altissima"]
+
+
 def _unavailable_states(updated: datetime) -> dict[str, EntityState]:
     return {
         entity_id: EntityState(
@@ -228,6 +285,64 @@ def _unavailable_states(updated: datetime) -> dict[str, EntityState]:
             "sensor.humidity",
             "sensor.battery",
         )
+    }
+
+
+async def _restart_event_burst(monitor: PlantMonitor) -> None:
+    events = (
+        ("sensor.ficus_moisture", 40),
+        ("sensor.ficus_temperature", 72),
+        ("sensor.ficus_humidity", 55),
+        ("sensor.ficus_battery", 8),
+        ("sensor.ficus_brightness", 200),
+    )
+    tasks = [monitor.evaluate_and_notify()]
+    for index in range(12):
+        entity_id, value = events[index % len(events)]
+        stamped = datetime.now(UTC) + timedelta(seconds=index)
+        tasks.append(
+            monitor.handle_event(
+                {
+                    "event_type": "state_changed",
+                    "data": {
+                        "new_state": {
+                            "entity_id": entity_id,
+                            "state": str(value),
+                            "attributes": {},
+                            "last_changed": stamped.isoformat(),
+                            "last_updated": stamped.isoformat(),
+                        }
+                    },
+                }
+            )
+        )
+    await asyncio.gather(*tasks)
+
+
+def _ficus_plant() -> PlantConfig:
+    return PlantConfig(
+        id="ficus_altissma_sun_room",
+        name="Ficus Altissima",
+        location="Sun room",
+        species="ficus_altissima",
+        plant_entity="plant.ficus_altissma_sun_room",
+        entities=EntityMap(
+            moisture="sensor.ficus_moisture",
+            temperature="sensor.ficus_temperature",
+            humidity="sensor.ficus_humidity",
+            battery="sensor.ficus_battery",
+            brightness="sensor.ficus_brightness",
+        ),
+    )
+
+
+def _ficus_red_states(updated: datetime) -> dict[str, EntityState]:
+    return {
+        "sensor.ficus_moisture": _state("sensor.ficus_moisture", 40, updated),
+        "sensor.ficus_temperature": _state("sensor.ficus_temperature", 72, updated),
+        "sensor.ficus_humidity": _state("sensor.ficus_humidity", 55, updated),
+        "sensor.ficus_battery": _state("sensor.ficus_battery", 8, updated),
+        "sensor.ficus_brightness": _state("sensor.ficus_brightness", 200, updated),
     }
 
 
@@ -283,6 +398,12 @@ class _FakeNotifier:
         self.urgent.append((plant.id, status.label))
         self.titles.append(urgent_title(plant, status))
         self.messages.append(message or urgent_message(status))
+
+
+class _YieldingNotifier(_FakeNotifier):
+    async def send_urgent(self, plant: PlantConfig, status: PlantStatus, message=None) -> None:
+        await asyncio.sleep(0)
+        await super().send_urgent(plant, status, message)
 
 
 def _config(state_path) -> ServiceConfig:
