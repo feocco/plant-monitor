@@ -296,7 +296,7 @@ async def test_unavailable_reconnect_does_not_repeat_red_push_within_a_day(tmp_p
     assert notifier.titles == ["RED: Sun room Ficus Altissima"]
 
 
-async def test_recovered_battery_red_does_not_repeat_push_within_a_day(tmp_path) -> None:
+async def test_recovered_battery_red_pushes_again_after_a_real_recovery(tmp_path) -> None:
     plant = _ficus_plant()
     monitor = PlantMonitor(
         _config(tmp_path / "state.json"),
@@ -316,7 +316,81 @@ async def test_recovered_battery_red_does_not_repeat_push_within_a_day(tmp_path)
     monitor.states = recovered
     await monitor.evaluate_and_notify(now=recovered_at)
 
-    red_again_at = recovered_at + timedelta(minutes=5)
+    red_again_at = recovered_at + timedelta(minutes=10)
+    monitor.states = _ficus_red_states(red_again_at)
+    await monitor.evaluate_and_notify(now=red_again_at)
+
+    assert notifier.urgent == [
+        ("ficus_altissma_sun_room", Severity.RED),
+        ("ficus_altissma_sun_room", Severity.RED),
+    ]
+    assert notifier.titles == [
+        "RED: Sun room Ficus Altissima",
+        "RED: Sun room Ficus Altissima",
+    ]
+
+
+async def test_recovered_temperature_red_pushes_again_after_a_real_recovery(tmp_path) -> None:
+    plant = _ficus_plant()
+    monitor = PlantMonitor(
+        _config(tmp_path / "state.json"),
+        [plant],
+        cast(HomeAssistantClient, _FakeHA()),
+        RuntimeState(),
+    )
+    notifier = _FakeNotifier()
+    monitor.notifier = cast(Notifier, notifier)
+    monitor.states = _ficus_temperature_red_states(NOW)
+    await monitor.evaluate_and_notify(now=NOW)
+    await monitor.evaluate_and_notify(now=NOW + timedelta(hours=2))
+    assert notifier.titles == ["RED: Sun room Ficus Altissima"]
+
+    recovered_at = NOW + timedelta(hours=3)
+    monitor.states = _ficus_healthy_states(recovered_at)
+    await monitor.evaluate_and_notify(now=recovered_at)
+
+    red_again_at = recovered_at + timedelta(hours=1)
+    monitor.states = _ficus_temperature_red_states(red_again_at)
+    await monitor.evaluate_and_notify(now=red_again_at)
+    await monitor.evaluate_and_notify(now=red_again_at + timedelta(hours=2))
+
+    assert notifier.urgent == [
+        ("ficus_altissma_sun_room", Severity.RED),
+        ("ficus_altissma_sun_room", Severity.RED),
+    ]
+    assert notifier.titles == [
+        "RED: Sun room Ficus Altissima",
+        "RED: Sun room Ficus Altissima",
+    ]
+
+
+async def test_non_numeric_battery_reading_does_not_repeat_red_push(tmp_path) -> None:
+    plant = _ficus_plant()
+    monitor = PlantMonitor(
+        _config(tmp_path / "state.json"),
+        [plant],
+        cast(HomeAssistantClient, _FakeHA()),
+        RuntimeState(),
+    )
+    notifier = _FakeNotifier()
+    monitor.notifier = cast(Notifier, notifier)
+    monitor.states = _ficus_red_states(NOW)
+    await monitor.evaluate_and_notify(now=NOW)
+    assert notifier.titles == ["RED: Sun room Ficus Altissima"]
+
+    garbled_at = NOW + timedelta(minutes=5)
+    garbled = _ficus_red_states(garbled_at)
+    garbled["sensor.ficus_battery"] = EntityState(
+        entity_id="sensor.ficus_battery",
+        state="not-a-number",
+        attributes={},
+        last_changed=garbled_at,
+        last_updated=garbled_at,
+    )
+    monitor.states = garbled
+    await monitor.evaluate_and_notify(now=garbled_at)
+
+    red_again_at = garbled_at + timedelta(seconds=2)
     monitor.states = _ficus_red_states(red_again_at)
     await monitor.evaluate_and_notify(now=red_again_at)
 
@@ -398,6 +472,19 @@ def _ficus_red_states(updated: datetime) -> dict[str, EntityState]:
         "sensor.ficus_battery": _state("sensor.ficus_battery", 8, updated),
         "sensor.ficus_brightness": _state("sensor.ficus_brightness", 200, updated),
     }
+
+
+def _ficus_healthy_states(updated: datetime) -> dict[str, EntityState]:
+    states = _ficus_red_states(updated)
+    states["sensor.ficus_battery"] = _state("sensor.ficus_battery", 80, updated)
+    states["sensor.ficus_temperature"] = _state("sensor.ficus_temperature", 72, updated)
+    return states
+
+
+def _ficus_temperature_red_states(updated: datetime) -> dict[str, EntityState]:
+    states = _ficus_healthy_states(updated)
+    states["sensor.ficus_temperature"] = _state("sensor.ficus_temperature", 45, updated)
+    return states
 
 
 def _ficus_unavailable_states(updated: datetime) -> dict[str, EntityState]:

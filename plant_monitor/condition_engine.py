@@ -593,11 +593,6 @@ def _reconcile_condition_records(
     for candidate in candidates:
         record = runtime.condition_records.get(candidate.key)
         if record is None or record.resolved_at is not None:
-            last_notified_at = (
-                record.last_notified_at
-                if record is not None and candidate.kind in READING_KINDS
-                else None
-            )
             record = ConditionRecord(
                 key=candidate.key,
                 plant_id=candidate.plant_id,
@@ -608,7 +603,6 @@ def _reconcile_condition_records(
                 first_seen_at=now,
                 last_seen_at=now,
                 last_value=candidate.value,
-                last_notified_at=last_notified_at,
                 phone_alert=candidate.phone_alert,
                 watering_candidate=candidate.watering_candidate,
                 suppressed_until=candidate.suppressed_until,
@@ -642,8 +636,7 @@ def _reading_has_no_data(
     entity_id = getattr(plant.entities, record.sensor, None)
     if not entity_id:
         return False
-    state = states.get(entity_id)
-    return state is None or state.state.lower() in UNAVAILABLE_STATES
+    return numeric_state(states.get(entity_id)) is None
 
 
 def _prune_condition_records(runtime: RuntimeState, now: datetime) -> None:
