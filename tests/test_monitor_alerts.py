@@ -296,11 +296,11 @@ async def _restart_event_burst(monitor: PlantMonitor) -> None:
         ("sensor.ficus_battery", 8),
         ("sensor.ficus_brightness", 200),
     )
-    tasks = [monitor.evaluate_and_notify()]
+    event_tasks = []
     for index in range(12):
         entity_id, value = events[index % len(events)]
         stamped = datetime.now(UTC) + timedelta(seconds=index)
-        tasks.append(
+        event_tasks.append(
             monitor.handle_event(
                 {
                     "event_type": "state_changed",
@@ -316,7 +316,7 @@ async def _restart_event_burst(monitor: PlantMonitor) -> None:
                 }
             )
         )
-    await asyncio.gather(*tasks)
+    await asyncio.gather(monitor.evaluate_and_notify(), *event_tasks)
 
 
 def _ficus_plant() -> PlantConfig:

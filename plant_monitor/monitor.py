@@ -69,6 +69,7 @@ class PlantMonitor:
         self._plant_by_id = {plant.id: plant for plant in plants}
         self.ha_connected = False
         self.callback_server.ha_connected = lambda: self.ha_connected
+        self._evaluate_lock = asyncio.Lock()
 
     def _set_states(self, states: dict[str, EntityState]) -> None:
         self.states = states
@@ -145,41 +146,42 @@ class PlantMonitor:
                 await self.handle_snooze_request(plant_id)
 
     async def evaluate_and_notify(self, now: datetime | None = None) -> list[PlantStatus]:
-        now = now or datetime.now(UTC)
-        update_conditions(self.plants, self.states, self.state, now)
-        active_records = active_condition_records(self.state)
-        watering_allowed = self._watering_allowed_by_plant(active_records, now)
-        statuses = plant_statuses_from_conditions(self.plants, active_records, watering_allowed)
-        planning = NotificationPlanner(
-            self.plants,
-            self.state,
-            self.config.alert_repeat_hours,
-        ).build(
-            statuses=statuses,
-            active_records=active_records,
-            watering_allowed=watering_allowed,
-            now=now,
-        )
-        for plan in planning.plans:
-            message = await rewrite_notification_text(
-                self.config,
-                plan.plant,
-                plan.status,
-                urgent_message(plan.status),
+        async with self._evaluate_lock:
+            now = now or datetime.now(UTC)
+            update_conditions(self.plants, self.states, self.state, now)
+            active_records = active_condition_records(self.state)
+            watering_allowed = self._watering_allowed_by_plant(active_records, now)
+            statuses = plant_statuses_from_conditions(self.plants, active_records, watering_allowed)
+            planning = NotificationPlanner(
+                self.plants,
+                self.state,
+                self.config.alert_repeat_hours,
+            ).build(
+                statuses=statuses,
+                active_records=active_records,
+                watering_allowed=watering_allowed,
+                now=now,
             )
-            await self.notifier.send_urgent(plan.plant, plan.status, message=message)
-            if self.config.dry_run:
-                LOGGER.info("DRY_RUN alert not recorded as sent for %s", plan.plant.id)
-            else:
-                mark_notified(plan.due_records, now)
-                self.state.last_alert_label[plan.plant.id] = _alert_key(plan.status)
-                self.state.last_alert_sent_at[plan.plant.id] = now
-        for plant_id in planning.clear_alert_plant_ids:
-            self.state.last_alert_label.pop(plant_id, None)
-            self.state.last_alert_sent_at.pop(plant_id, None)
-            self.state.alert_snoozed_until.pop(plant_id, None)
-        self.state.save(self.config.state_path)
-        return statuses
+            for plan in planning.plans:
+                message = await rewrite_notification_text(
+                    self.config,
+                    plan.plant,
+                    plan.status,
+                    urgent_message(plan.status),
+                )
+                await self.notifier.send_urgent(plan.plant, plan.status, message=message)
+                if self.config.dry_run:
+                    LOGGER.info("DRY_RUN alert not recorded as sent for %s", plan.plant.id)
+                else:
+                    mark_notified(plan.due_records, now)
+                    self.state.last_alert_label[plan.plant.id] = _alert_key(plan.status)
+                    self.state.last_alert_sent_at[plan.plant.id] = now
+            for plant_id in planning.clear_alert_plant_ids:
+                self.state.last_alert_label.pop(plant_id, None)
+                self.state.last_alert_sent_at.pop(plant_id, None)
+                self.state.alert_snoozed_until.pop(plant_id, None)
+            self.state.save(self.config.state_path)
+            return statuses
 
     async def handle_snooze_request(self, plant_id: str) -> tuple[int, dict]:
         plant = self._plant_by_id.get(plant_id)
