@@ -270,6 +270,60 @@ async def test_restart_while_red_sends_at_most_one_push(tmp_path) -> None:
     assert due_notifier.titles == ["RED: Sun room Ficus Altissima"]
 
 
+async def test_unavailable_reconnect_does_not_repeat_red_push_within_a_day(tmp_path) -> None:
+    plant = _ficus_plant()
+    monitor = PlantMonitor(
+        _config(tmp_path / "state.json"),
+        [plant],
+        cast(HomeAssistantClient, _FakeHA()),
+        RuntimeState(),
+    )
+    notifier = _FakeNotifier()
+    monitor.notifier = cast(Notifier, notifier)
+    monitor.states = _ficus_red_states(NOW)
+    await monitor.evaluate_and_notify(now=NOW)
+    assert notifier.titles == ["RED: Sun room Ficus Altissima"]
+
+    unavailable_at = NOW + timedelta(minutes=5)
+    monitor.states = _ficus_unavailable_states(unavailable_at)
+    await monitor.evaluate_and_notify(now=unavailable_at)
+
+    reconnected_at = unavailable_at + timedelta(seconds=2)
+    monitor.states = _ficus_red_states(reconnected_at)
+    await monitor.evaluate_and_notify(now=reconnected_at)
+
+    assert notifier.urgent == [("ficus_altissma_sun_room", Severity.RED)]
+    assert notifier.titles == ["RED: Sun room Ficus Altissima"]
+
+
+async def test_recovered_battery_red_does_not_repeat_push_within_a_day(tmp_path) -> None:
+    plant = _ficus_plant()
+    monitor = PlantMonitor(
+        _config(tmp_path / "state.json"),
+        [plant],
+        cast(HomeAssistantClient, _FakeHA()),
+        RuntimeState(),
+    )
+    notifier = _FakeNotifier()
+    monitor.notifier = cast(Notifier, notifier)
+    monitor.states = _ficus_red_states(NOW)
+    await monitor.evaluate_and_notify(now=NOW)
+    assert notifier.titles == ["RED: Sun room Ficus Altissima"]
+
+    recovered_at = NOW + timedelta(hours=1)
+    recovered = _ficus_red_states(recovered_at)
+    recovered["sensor.ficus_battery"] = _state("sensor.ficus_battery", 80, recovered_at)
+    monitor.states = recovered
+    await monitor.evaluate_and_notify(now=recovered_at)
+
+    red_again_at = recovered_at + timedelta(minutes=5)
+    monitor.states = _ficus_red_states(red_again_at)
+    await monitor.evaluate_and_notify(now=red_again_at)
+
+    assert notifier.urgent == [("ficus_altissma_sun_room", Severity.RED)]
+    assert notifier.titles == ["RED: Sun room Ficus Altissima"]
+
+
 def _unavailable_states(updated: datetime) -> dict[str, EntityState]:
     return {
         entity_id: EntityState(
@@ -343,6 +397,19 @@ def _ficus_red_states(updated: datetime) -> dict[str, EntityState]:
         "sensor.ficus_humidity": _state("sensor.ficus_humidity", 55, updated),
         "sensor.ficus_battery": _state("sensor.ficus_battery", 8, updated),
         "sensor.ficus_brightness": _state("sensor.ficus_brightness", 200, updated),
+    }
+
+
+def _ficus_unavailable_states(updated: datetime) -> dict[str, EntityState]:
+    return {
+        entity_id: EntityState(
+            entity_id=entity_id,
+            state="unavailable",
+            attributes={},
+            last_changed=updated,
+            last_updated=updated,
+        )
+        for entity_id in _ficus_red_states(updated)
     }
 
 
