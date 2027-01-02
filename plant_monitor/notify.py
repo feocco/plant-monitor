@@ -59,11 +59,33 @@ class Notifier:
     async def send_weekly_digest(
         self, plants: list[PlantConfig], statuses: list[PlantStatus]
     ) -> None:
+        await self._send_digest(
+            plants,
+            statuses,
+            tag="plant-monitor-weekly",
+        )
+
+    async def send_daily_alert(
+        self, plants: list[PlantConfig], statuses: list[PlantStatus]
+    ) -> None:
+        await self._send_digest(
+            plants,
+            statuses,
+            tag="plant-monitor-daily",
+        )
+
+    async def _send_digest(
+        self,
+        plants: list[PlantConfig],
+        statuses: list[PlantStatus],
+        *,
+        tag: str,
+    ) -> None:
         label = overall_label(statuses)
         await self._send(
             title=f"Plant status: {label.label.upper()}",
             message=format_digest(plants, statuses),
-            tag="plant-monitor-weekly",
+            tag=tag,
             group="plant-monitor",
             url=self._dashboard_url(),
             buttons=self._dashboard_buttons(),
@@ -158,7 +180,7 @@ def format_digest(plants: list[PlantConfig], statuses: list[PlantStatus]) -> str
         status for status in statuses if any(is_unavailable_issue(issue) for issue in status.issues)
     ]
     for status in sorted(statuses, key=lambda item: item.label, reverse=True):
-        if status.label == Severity.GREEN:
+        if status.label == Severity.GREEN and not status.watering_recommended:
             continue
         plant = plant_by_id[status.plant_id]
         lines.append("")

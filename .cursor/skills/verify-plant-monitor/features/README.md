@@ -38,7 +38,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Features
 
-- [Startup from a recorded snapshot](./monitor-startup.md) covers the long-running process, the startup health line, and the battery notification.
+- [Startup from a recorded snapshot](./monitor-startup.md) covers the long-running process, the startup health line, and the quiet startup notification path.
 - [Status table](./status-table.md) covers `plant status` for the same snapshot.
 - [Service docs](./service-docs.md) covers `/health`, `/docs`, and `/openapi.json`.
 - [Watering guard](./watering-guard.md) covers the refused watering callback and the untouched pump.

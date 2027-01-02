@@ -73,7 +73,10 @@ def test_next_alert_summary_reports_earliest_repeat() -> None:
     )
     state = RuntimeState(last_alert_sent_at={plant.id: now - timedelta(hours=22, minutes=30)})
 
-    assert _next_alert_summary([plant], [status], state, repeat_hours=24, now=now) == "in 1h 30m"
+    assert (
+        _next_alert_summary([plant], [status], state, timezone="America/New_York", now=now)
+        == "in 1h"
+    )
 
 
 def test_next_alert_summary_reports_none_when_all_green() -> None:
@@ -82,7 +85,8 @@ def test_next_alert_summary_reports_none_when_all_green() -> None:
     status = PlantStatus(plant.id, Severity.GREEN, (), False, "green")
 
     assert (
-        _next_alert_summary([plant], [status], RuntimeState(), repeat_hours=24, now=now) == "none"
+        _next_alert_summary([plant], [status], RuntimeState(), timezone="America/New_York", now=now)
+        == "none"
     )
 
 
@@ -102,7 +106,7 @@ def test_watering_lookback_message_reports_sensor_movement() -> None:
     assert "Result: measurable sensor movement detected." in message
 
 
-async def test_many_evaluations_send_one_condition_notification(tmp_path) -> None:
+async def test_many_evaluations_do_not_send_condition_notifications(tmp_path) -> None:
     plant = _plant(species="ficus_altissima")
     monitor = PlantMonitor(
         _config(tmp_path / "state.json"),
@@ -116,14 +120,16 @@ async def test_many_evaluations_send_one_condition_notification(tmp_path) -> Non
 
     await monitor.evaluate_and_notify(now=NOW)
     monitor.states = _states(moisture=19, updated=NOW + timedelta(hours=24))
-    await monitor.evaluate_and_notify(now=NOW + timedelta(hours=24))
+    statuses = await monitor.evaluate_and_notify(now=NOW + timedelta(hours=24))
     monitor.states = _states(moisture=18, updated=NOW + timedelta(hours=25))
     await monitor.evaluate_and_notify(now=NOW + timedelta(hours=25))
 
-    assert notifier.urgent == [("office_shelf_golden_pothos", Severity.RED)]
+    assert statuses[0].label is Severity.RED
+    assert notifier.urgent == []
+    assert notifier.daily == []
 
 
-async def test_seven_days_unavailable_sends_at_most_two_offline_alerts(tmp_path) -> None:
+async def test_seven_days_unavailable_does_not_send_offline_alerts(tmp_path) -> None:
     plant = _plant()
     monitor = PlantMonitor(
         _config(tmp_path / "state.json"),
@@ -142,10 +148,8 @@ async def test_seven_days_unavailable_sends_at_most_two_offline_alerts(tmp_path)
     await monitor.evaluate_and_notify(now=start)
     statuses = await monitor.evaluate_and_notify(now=start)
     assert statuses[0].label is not Severity.RED
-    assert len(notifier.urgent) == 1
-    assert notifier.urgent[0][1] is not Severity.RED
-    assert notifier.titles[0].startswith("sensor offline, check the battery")
-    assert "RED:" not in notifier.titles[0]
+    assert any("sensor offline, check the battery" in issue.message for issue in statuses[0].issues)
+    assert notifier.urgent == []
 
     now = start
     for _day in range(7):
@@ -153,12 +157,11 @@ async def test_seven_days_unavailable_sends_at_most_two_offline_alerts(tmp_path)
         monitor.states = _unavailable_states(now)
         await monitor.evaluate_and_notify(now=now)
 
-    assert 1 <= len(notifier.urgent) <= 2
-    assert all(title.startswith("sensor offline, check the battery") for title in notifier.titles)
-    assert all(label is not Severity.RED for _, label in notifier.urgent)
+    assert notifier.urgent == []
+    assert notifier.daily == []
 
 
-async def test_unavailable_sensor_alerts_again_after_it_returns_and_drops(tmp_path) -> None:
+async def test_unavailable_sensor_status_returns_after_it_recovers_and_drops(tmp_path) -> None:
     plant = _plant()
     monitor = PlantMonitor(
         _config(tmp_path / "state.json"),
@@ -171,25 +174,23 @@ async def test_unavailable_sensor_alerts_again_after_it_returns_and_drops(tmp_pa
 
     monitor.states = _unavailable_states(NOW)
     await monitor.evaluate_and_notify(now=NOW)
-    await monitor.evaluate_and_notify(now=NOW + timedelta(hours=12))
-    assert len(notifier.urgent) == 1
+    statuses = await monitor.evaluate_and_notify(now=NOW + timedelta(hours=12))
+    assert any("sensor offline, check the battery" in issue.message for issue in statuses[0].issues)
 
     recovered = NOW + timedelta(hours=13)
     monitor.states = _states(moisture=40, updated=recovered)
-    await monitor.evaluate_and_notify(now=recovered)
-    assert len(notifier.urgent) == 1
+    recovered_statuses = await monitor.evaluate_and_notify(now=recovered)
+    assert recovered_statuses[0].label is Severity.GREEN
 
     second_outage = recovered + timedelta(minutes=1)
     monitor.states = _unavailable_states(second_outage)
     await monitor.evaluate_and_notify(now=second_outage)
-    assert len(notifier.urgent) == 1
-
-    await monitor.evaluate_and_notify(now=second_outage + timedelta(hours=12))
-    assert len(notifier.urgent) == 2
-    assert all(title.startswith("sensor offline, check the battery") for title in notifier.titles)
+    statuses = await monitor.evaluate_and_notify(now=second_outage + timedelta(hours=12))
+    assert any("sensor offline, check the battery" in issue.message for issue in statuses[0].issues)
+    assert notifier.urgent == []
 
 
-async def test_real_red_reading_still_uses_red_title_and_daily_repeat(tmp_path) -> None:
+async def test_real_red_reading_stays_red_without_immediate_push(tmp_path) -> None:
     plant = _plant(species="ficus_altissima")
     monitor = PlantMonitor(
         _config(tmp_path / "state.json"),
@@ -201,20 +202,18 @@ async def test_real_red_reading_still_uses_red_title_and_daily_repeat(tmp_path) 
     monitor.notifier = cast(Notifier, notifier)
     monitor.states = _states(moisture=20, updated=NOW)
     await monitor.evaluate_and_notify(now=NOW)
-    await monitor.evaluate_and_notify(now=NOW + timedelta(hours=24))
-    assert notifier.urgent == [("office_shelf_golden_pothos", Severity.RED)]
-    assert notifier.titles == ["RED: Office shelf Golden Pothos"]
+    statuses = await monitor.evaluate_and_notify(now=NOW + timedelta(hours=24))
+    assert statuses[0].label is Severity.RED
+    assert notifier.urgent == []
 
     monitor.states = _states(moisture=19, updated=NOW + timedelta(hours=48))
-    await monitor.evaluate_and_notify(now=NOW + timedelta(hours=48))
-    assert notifier.urgent == [
-        ("office_shelf_golden_pothos", Severity.RED),
-        ("office_shelf_golden_pothos", Severity.RED),
-    ]
-    assert all(title.startswith("RED:") for title in notifier.titles)
+    statuses = await monitor.evaluate_and_notify(now=NOW + timedelta(hours=48))
+    assert statuses[0].label is Severity.RED
+    assert notifier.urgent == []
+    assert notifier.daily == []
 
 
-async def test_restart_while_red_sends_at_most_one_push(tmp_path) -> None:
+async def test_restart_while_red_sends_no_immediate_push(tmp_path) -> None:
     plant = _ficus_plant()
     state_path = tmp_path / "state.json"
     notified_at = datetime.now(UTC)
@@ -227,8 +226,9 @@ async def test_restart_while_red_sends_at_most_one_push(tmp_path) -> None:
     first_notifier = _YieldingNotifier()
     first.notifier = cast(Notifier, first_notifier)
     first.states = _ficus_red_states(notified_at)
-    await first.evaluate_and_notify(now=notified_at)
-    assert first_notifier.titles == ["RED: Sun room Ficus Altissima"]
+    statuses = await first.evaluate_and_notify(now=notified_at)
+    assert statuses[0].label is Severity.RED
+    assert first_notifier.urgent == []
 
     restarted = PlantMonitor(
         _config(state_path),
@@ -241,36 +241,10 @@ async def test_restart_while_red_sends_at_most_one_push(tmp_path) -> None:
     restarted.states = _ficus_red_states(datetime.now(UTC))
     await _restart_event_burst(restarted)
     assert restarted_notifier.urgent == []
-
-    due_path = tmp_path / "due-state.json"
-    due_at = datetime.now(UTC) - timedelta(hours=25)
-    due_first = PlantMonitor(
-        _config(due_path),
-        [plant],
-        cast(HomeAssistantClient, _FakeHA()),
-        RuntimeState(),
-    )
-    due_first_notifier = _YieldingNotifier()
-    due_first.notifier = cast(Notifier, due_first_notifier)
-    due_first.states = _ficus_red_states(due_at)
-    await due_first.evaluate_and_notify(now=due_at)
-    assert due_first_notifier.titles == ["RED: Sun room Ficus Altissima"]
-
-    due_restart = PlantMonitor(
-        _config(due_path),
-        [plant],
-        cast(HomeAssistantClient, _FakeHA()),
-        RuntimeState.load(due_path),
-    )
-    due_notifier = _YieldingNotifier()
-    due_restart.notifier = cast(Notifier, due_notifier)
-    due_restart.states = _ficus_red_states(datetime.now(UTC))
-    await _restart_event_burst(due_restart)
-    assert len(due_notifier.urgent) <= 1
-    assert due_notifier.titles == ["RED: Sun room Ficus Altissima"]
+    assert restarted_notifier.daily == []
 
 
-async def test_unavailable_reconnect_does_not_repeat_red_push_within_a_day(tmp_path) -> None:
+async def test_unavailable_reconnect_keeps_red_status_without_a_push(tmp_path) -> None:
     plant = _ficus_plant()
     monitor = PlantMonitor(
         _config(tmp_path / "state.json"),
@@ -281,8 +255,8 @@ async def test_unavailable_reconnect_does_not_repeat_red_push_within_a_day(tmp_p
     notifier = _FakeNotifier()
     monitor.notifier = cast(Notifier, notifier)
     monitor.states = _ficus_red_states(NOW)
-    await monitor.evaluate_and_notify(now=NOW)
-    assert notifier.titles == ["RED: Sun room Ficus Altissima"]
+    statuses = await monitor.evaluate_and_notify(now=NOW)
+    assert statuses[0].label is Severity.RED
 
     unavailable_at = NOW + timedelta(minutes=5)
     monitor.states = _ficus_unavailable_states(unavailable_at)
@@ -290,13 +264,13 @@ async def test_unavailable_reconnect_does_not_repeat_red_push_within_a_day(tmp_p
 
     reconnected_at = unavailable_at + timedelta(seconds=2)
     monitor.states = _ficus_red_states(reconnected_at)
-    await monitor.evaluate_and_notify(now=reconnected_at)
+    statuses = await monitor.evaluate_and_notify(now=reconnected_at)
 
-    assert notifier.urgent == [("ficus_altissma_sun_room", Severity.RED)]
-    assert notifier.titles == ["RED: Sun room Ficus Altissima"]
+    assert statuses[0].label is Severity.RED
+    assert notifier.urgent == []
 
 
-async def test_recovered_battery_red_pushes_again_after_a_real_recovery(tmp_path) -> None:
+async def test_recovered_battery_red_returns_after_a_real_recovery(tmp_path) -> None:
     plant = _ficus_plant()
     monitor = PlantMonitor(
         _config(tmp_path / "state.json"),
@@ -307,30 +281,25 @@ async def test_recovered_battery_red_pushes_again_after_a_real_recovery(tmp_path
     notifier = _FakeNotifier()
     monitor.notifier = cast(Notifier, notifier)
     monitor.states = _ficus_red_states(NOW)
-    await monitor.evaluate_and_notify(now=NOW)
-    assert notifier.titles == ["RED: Sun room Ficus Altissima"]
+    statuses = await monitor.evaluate_and_notify(now=NOW)
+    assert statuses[0].label is Severity.RED
 
     recovered_at = NOW + timedelta(hours=1)
     recovered = _ficus_red_states(recovered_at)
     recovered["sensor.ficus_battery"] = _state("sensor.ficus_battery", 80, recovered_at)
     monitor.states = recovered
-    await monitor.evaluate_and_notify(now=recovered_at)
+    statuses = await monitor.evaluate_and_notify(now=recovered_at)
+    assert statuses[0].label is Severity.GREEN
 
     red_again_at = recovered_at + timedelta(minutes=10)
     monitor.states = _ficus_red_states(red_again_at)
-    await monitor.evaluate_and_notify(now=red_again_at)
+    statuses = await monitor.evaluate_and_notify(now=red_again_at)
 
-    assert notifier.urgent == [
-        ("ficus_altissma_sun_room", Severity.RED),
-        ("ficus_altissma_sun_room", Severity.RED),
-    ]
-    assert notifier.titles == [
-        "RED: Sun room Ficus Altissima",
-        "RED: Sun room Ficus Altissima",
-    ]
+    assert statuses[0].label is Severity.RED
+    assert notifier.urgent == []
 
 
-async def test_recovered_temperature_red_pushes_again_after_a_real_recovery(tmp_path) -> None:
+async def test_recovered_temperature_red_returns_after_a_real_recovery(tmp_path) -> None:
     plant = _ficus_plant()
     monitor = PlantMonitor(
         _config(tmp_path / "state.json"),
@@ -342,29 +311,24 @@ async def test_recovered_temperature_red_pushes_again_after_a_real_recovery(tmp_
     monitor.notifier = cast(Notifier, notifier)
     monitor.states = _ficus_temperature_red_states(NOW)
     await monitor.evaluate_and_notify(now=NOW)
-    await monitor.evaluate_and_notify(now=NOW + timedelta(hours=2))
-    assert notifier.titles == ["RED: Sun room Ficus Altissima"]
+    statuses = await monitor.evaluate_and_notify(now=NOW + timedelta(hours=2))
+    assert statuses[0].label is Severity.RED
 
     recovered_at = NOW + timedelta(hours=3)
     monitor.states = _ficus_healthy_states(recovered_at)
-    await monitor.evaluate_and_notify(now=recovered_at)
+    statuses = await monitor.evaluate_and_notify(now=recovered_at)
+    assert statuses[0].label is Severity.GREEN
 
     red_again_at = recovered_at + timedelta(hours=1)
     monitor.states = _ficus_temperature_red_states(red_again_at)
     await monitor.evaluate_and_notify(now=red_again_at)
-    await monitor.evaluate_and_notify(now=red_again_at + timedelta(hours=2))
+    statuses = await monitor.evaluate_and_notify(now=red_again_at + timedelta(hours=2))
 
-    assert notifier.urgent == [
-        ("ficus_altissma_sun_room", Severity.RED),
-        ("ficus_altissma_sun_room", Severity.RED),
-    ]
-    assert notifier.titles == [
-        "RED: Sun room Ficus Altissima",
-        "RED: Sun room Ficus Altissima",
-    ]
+    assert statuses[0].label is Severity.RED
+    assert notifier.urgent == []
 
 
-async def test_non_numeric_battery_reading_does_not_repeat_red_push(tmp_path) -> None:
+async def test_non_numeric_battery_reading_keeps_red_status(tmp_path) -> None:
     plant = _ficus_plant()
     monitor = PlantMonitor(
         _config(tmp_path / "state.json"),
@@ -375,8 +339,8 @@ async def test_non_numeric_battery_reading_does_not_repeat_red_push(tmp_path) ->
     notifier = _FakeNotifier()
     monitor.notifier = cast(Notifier, notifier)
     monitor.states = _ficus_red_states(NOW)
-    await monitor.evaluate_and_notify(now=NOW)
-    assert notifier.titles == ["RED: Sun room Ficus Altissima"]
+    statuses = await monitor.evaluate_and_notify(now=NOW)
+    assert statuses[0].label is Severity.RED
 
     garbled_at = NOW + timedelta(minutes=5)
     garbled = _ficus_red_states(garbled_at)
@@ -392,10 +356,10 @@ async def test_non_numeric_battery_reading_does_not_repeat_red_push(tmp_path) ->
 
     red_again_at = garbled_at + timedelta(seconds=2)
     monitor.states = _ficus_red_states(red_again_at)
-    await monitor.evaluate_and_notify(now=red_again_at)
+    statuses = await monitor.evaluate_and_notify(now=red_again_at)
 
-    assert notifier.urgent == [("ficus_altissma_sun_room", Severity.RED)]
-    assert notifier.titles == ["RED: Sun room Ficus Altissima"]
+    assert statuses[0].label is Severity.RED
+    assert notifier.urgent == []
 
 
 def _unavailable_states(updated: datetime) -> dict[str, EntityState]:
@@ -543,6 +507,7 @@ class _FakeHA:
 class _FakeNotifier:
     def __init__(self) -> None:
         self.urgent: list[tuple[str, Severity]] = []
+        self.daily: list[str] = []
         self.titles: list[str] = []
         self.messages: list[str] = []
 
@@ -553,11 +518,27 @@ class _FakeNotifier:
         self.titles.append(urgent_title(plant, status))
         self.messages.append(message or urgent_message(status))
 
+    async def send_daily_alert(
+        self, plants: list[PlantConfig], statuses: list[PlantStatus]
+    ) -> None:
+        self.daily.append("daily")
+
+    async def send_weekly_digest(
+        self, plants: list[PlantConfig], statuses: list[PlantStatus]
+    ) -> None:
+        self.daily.append("weekly")
+
 
 class _YieldingNotifier(_FakeNotifier):
     async def send_urgent(self, plant: PlantConfig, status: PlantStatus, message=None) -> None:
         await asyncio.sleep(0)
         await super().send_urgent(plant, status, message)
+
+    async def send_daily_alert(
+        self, plants: list[PlantConfig], statuses: list[PlantStatus]
+    ) -> None:
+        await asyncio.sleep(0)
+        await super().send_daily_alert(plants, statuses)
 
 
 def _config(state_path) -> ServiceConfig:

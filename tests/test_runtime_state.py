@@ -29,6 +29,7 @@ def test_runtime_state_roundtrips_scheduled_jobs(tmp_path) -> None:
     )
     state = RuntimeState(
         last_watered_at={"office_pothos": NOW},
+        last_daily_key="2026-05-02",
         scheduled_jobs=[job],
     )
 
@@ -36,6 +37,7 @@ def test_runtime_state_roundtrips_scheduled_jobs(tmp_path) -> None:
     loaded = RuntimeState.load(path)
 
     assert loaded.last_watered_at == {"office_pothos": NOW}
+    assert loaded.last_daily_key == "2026-05-02"
     assert loaded.scheduled_jobs_schema_version == 1
     assert loaded.scheduled_jobs == [job]
 

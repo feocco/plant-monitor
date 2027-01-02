@@ -6,23 +6,18 @@ from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from plant_monitor.condition_engine import (
-    UNAVAILABLE_REPEAT,
     active_condition_records,
-    is_unavailable_kind,
+    is_unavailable_issue,
     mark_notified,
     plant_statuses_from_conditions,
     update_conditions,
 )
 from plant_monitor.ha import HomeAssistantClient, parse_entity_state
-from plant_monitor.llm_text import rewrite_notification_text
 from plant_monitor.models import EntityState, PlantConfig, PlantStatus, ServiceConfig, Severity
-from plant_monitor.notification_planner import NotificationPlanner
 from plant_monitor.notify import (
     SNOOZE_ACTION_PREFIX,
     WATER_ACTION_PREFIX,
     Notifier,
-    should_send_urgent,
-    urgent_message,
 )
 from plant_monitor.runtime_state import RuntimeState
 from plant_monitor.watering import WateringService, watering_decision
@@ -30,6 +25,9 @@ from plant_monitor.web import CallbackServer
 
 LOGGER = logging.getLogger(__name__)
 SCHEDULED_JOB_POLL_SECONDS = 60
+DAILY_ALERT_HOUR = 9
+DAILY_ALERT_WINDOW = timedelta(minutes=5)
+DAILY_ALERT_POLL_SECONDS = 60
 
 
 class PlantMonitor:
@@ -105,12 +103,13 @@ class PlantMonitor:
                 self.state.last_alert_label.clear()
             self.state.last_dry_run = self.config.dry_run
             statuses = await self.evaluate_and_notify()
+            await self.maybe_send_daily_alert()
             self._log_startup_health(statuses)
             ha_closed_task = asyncio.create_task(self.ha.wait_closed(), name="ha-websocket-watch")
             tasks = [
                 ha_closed_task,
                 asyncio.create_task(self._reconcile_loop(), name="plant-reconcile-loop"),
-                asyncio.create_task(self._weekly_loop(), name="plant-weekly-loop"),
+                asyncio.create_task(self._daily_alert_loop(), name="plant-daily-alert-loop"),
                 asyncio.create_task(self._scheduled_job_loop(), name="plant-scheduled-job-loop"),
             ]
             done, _pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -152,36 +151,55 @@ class PlantMonitor:
             active_records = active_condition_records(self.state)
             watering_allowed = self._watering_allowed_by_plant(active_records, now)
             statuses = plant_statuses_from_conditions(self.plants, active_records, watering_allowed)
-            planning = NotificationPlanner(
-                self.plants,
-                self.state,
-                self.config.alert_repeat_hours,
-            ).build(
-                statuses=statuses,
-                active_records=active_records,
-                watering_allowed=watering_allowed,
-                now=now,
-            )
-            for plan in planning.plans:
-                message = await rewrite_notification_text(
-                    self.config,
-                    plan.plant,
-                    plan.status,
-                    urgent_message(plan.status),
-                )
-                await self.notifier.send_urgent(plan.plant, plan.status, message=message)
-                if self.config.dry_run:
-                    LOGGER.info("DRY_RUN alert not recorded as sent for %s", plan.plant.id)
-                else:
-                    mark_notified(plan.due_records, now)
-                    self.state.last_alert_label[plan.plant.id] = _alert_key(plan.status)
-                    self.state.last_alert_sent_at[plan.plant.id] = now
-            for plant_id in planning.clear_alert_plant_ids:
-                self.state.last_alert_label.pop(plant_id, None)
-                self.state.last_alert_sent_at.pop(plant_id, None)
-                self.state.alert_snoozed_until.pop(plant_id, None)
+            for plant, status in zip(self.plants, statuses, strict=True):
+                if status.label == Severity.GREEN and not status.watering_recommended:
+                    self.state.last_alert_label.pop(plant.id, None)
+                    self.state.last_alert_sent_at.pop(plant.id, None)
+                    self.state.alert_snoozed_until.pop(plant.id, None)
             self.state.save(self.config.state_path)
             return statuses
+
+    async def maybe_send_daily_alert(self, now: datetime | None = None) -> bool:
+        async with self._evaluate_lock:
+            now = now or datetime.now(UTC)
+            zone = ZoneInfo(self.config.timezone)
+            local_now = now.astimezone(zone)
+            daily_key = local_now.date().isoformat()
+            if self.state.last_daily_key == daily_key:
+                return False
+            if not _in_daily_alert_window(local_now):
+                return False
+
+            update_conditions(self.plants, self.states, self.state, now)
+            active_records = active_condition_records(self.state)
+            watering_allowed = self._watering_allowed_by_plant(active_records, now)
+            statuses = plant_statuses_from_conditions(self.plants, active_records, watering_allowed)
+            attention = [
+                (plant, status)
+                for plant, status in zip(self.plants, statuses, strict=True)
+                if _plant_needs_attention(status) and not self._is_snoozed(plant.id, now)
+            ]
+            if attention:
+                plants = [plant for plant, _status in attention]
+                attention_statuses = [status for _plant, status in attention]
+                await self.notifier.send_daily_alert(plants, attention_statuses)
+                if self.config.dry_run:
+                    LOGGER.info("DRY_RUN daily alert not recorded as sent")
+                    self.state.last_daily_key = daily_key
+                    self.state.save(self.config.state_path)
+                    return True
+                due_records = [
+                    record
+                    for record in active_records
+                    if record.plant_id in {plant.id for plant in plants} and record.phone_alert
+                ]
+                mark_notified(due_records, now)
+                for plant, status in attention:
+                    self.state.last_alert_label[plant.id] = _alert_key(status)
+                    self.state.last_alert_sent_at[plant.id] = now
+            self.state.last_daily_key = daily_key
+            self.state.save(self.config.state_path)
+            return bool(attention)
 
     async def handle_snooze_request(self, plant_id: str) -> tuple[int, dict]:
         plant = self._plant_by_id.get(plant_id)
@@ -202,26 +220,10 @@ class PlantMonitor:
             self.states = await self.ha.get_states()
             await self.evaluate_and_notify()
 
-    async def _weekly_loop(self) -> None:
-        zone = ZoneInfo(self.config.timezone)
+    async def _daily_alert_loop(self) -> None:
         while True:
-            now = datetime.now(zone)
-            weekly_key = f"{now.isocalendar().year}-W{now.isocalendar().week}"
-            if (
-                now.weekday() == 4
-                and now.time() >= time(hour=16)
-                and self.state.last_weekly_key != weekly_key
-            ):
-                update_conditions(self.plants, self.states, self.state, now)
-                statuses = plant_statuses_from_conditions(
-                    self.plants,
-                    active_condition_records(self.state),
-                    self._watering_allowed_by_plant(active_condition_records(self.state), now),
-                )
-                await self.notifier.send_weekly_digest(self.plants, statuses)
-                self.state.last_weekly_key = weekly_key
-                self.state.save(self.config.state_path)
-            await asyncio.sleep(300)
+            await self.maybe_send_daily_alert()
+            await asyncio.sleep(DAILY_ALERT_POLL_SECONDS)
 
     async def _scheduled_job_loop(self) -> None:
         while True:
@@ -257,7 +259,7 @@ class PlantMonitor:
                 self.plants,
                 statuses,
                 self.state,
-                self.config.alert_repeat_hours,
+                self.config.timezone,
             ),
         )
 
@@ -281,6 +283,15 @@ class PlantMonitor:
             ).allowed
         return allowed
 
+    def _is_snoozed(self, plant_id: str, now: datetime) -> bool:
+        until = self.state.alert_snoozed_until.get(plant_id)
+        if until is None:
+            return False
+        if now < until.astimezone(UTC):
+            return True
+        self.state.alert_snoozed_until.pop(plant_id, None)
+        return False
+
 
 def _alert_key(status: PlantStatus) -> str:
     issue_key = "|".join(sorted(_issue_key(issue) for issue in status.issues))
@@ -300,51 +311,41 @@ def _next_alert_summary(
     plants: list[PlantConfig],
     statuses: list[PlantStatus],
     state: RuntimeState,
-    repeat_hours: int,
+    timezone: str,
     now: datetime | None = None,
 ) -> str:
     now = now or datetime.now(UTC)
-    next_times: list[datetime] = []
-    if state.condition_records:
-        plant_ids = {plant.id for plant in plants}
-        for record in active_condition_records(state):
-            if record.plant_id not in plant_ids or not record.phone_alert:
-                continue
-            if record.suppressed_until and now < record.suppressed_until.astimezone(UTC):
-                next_times.append(record.suppressed_until.astimezone(UTC))
-                continue
-            snoozed_until = state.alert_snoozed_until.get(record.plant_id)
-            if snoozed_until and now < snoozed_until.astimezone(UTC):
-                next_times.append(snoozed_until.astimezone(UTC))
-                continue
-            if record.last_notified_at is None:
-                next_times.append(now)
-                continue
-            interval = (
-                UNAVAILABLE_REPEAT
-                if is_unavailable_kind(record.kind)
-                else timedelta(hours=repeat_hours)
-            )
-            next_times.append(record.last_notified_at.astimezone(UTC) + interval)
-        return _format_next_alert(next_times, now)
+    needs_attention = any(
+        _plant_needs_attention(status) and not _is_snoozed_at(state, plant.id, now)
+        for plant, status in zip(plants, statuses, strict=True)
+    )
+    if not needs_attention:
+        return "none"
+    zone = ZoneInfo(timezone)
+    local_now = now.astimezone(zone)
+    today_send = datetime.combine(local_now.date(), time(hour=DAILY_ALERT_HOUR), tzinfo=zone)
+    if state.last_daily_key == local_now.date().isoformat() or local_now >= today_send:
+        next_day = local_now.date() + timedelta(days=1)
+        next_send = datetime.combine(next_day, time(hour=DAILY_ALERT_HOUR), tzinfo=zone)
+    else:
+        next_send = today_send
+    return _format_next_alert([next_send.astimezone(UTC)], now)
 
-    for plant, status in zip(plants, statuses, strict=True):
-        if not should_send_urgent(status):
-            continue
 
-        snoozed_until = state.alert_snoozed_until.get(plant.id)
-        if snoozed_until and now < snoozed_until.astimezone(UTC):
-            next_times.append(snoozed_until.astimezone(UTC))
-            continue
+def _in_daily_alert_window(local_now: datetime) -> bool:
+    start = datetime.combine(local_now.date(), time(hour=DAILY_ALERT_HOUR), tzinfo=local_now.tzinfo)
+    return start <= local_now < start + DAILY_ALERT_WINDOW
 
-        sent_at = state.last_alert_sent_at.get(plant.id)
-        if sent_at is None:
-            next_times.append(now)
-            continue
 
-        next_times.append(sent_at.astimezone(UTC) + timedelta(hours=repeat_hours))
+def _plant_needs_attention(status: PlantStatus) -> bool:
+    if status.watering_recommended or status.label != Severity.GREEN:
+        return True
+    return any(is_unavailable_issue(issue) for issue in status.issues)
 
-    return _format_next_alert(next_times, now)
+
+def _is_snoozed_at(state: RuntimeState, plant_id: str, now: datetime) -> bool:
+    until = state.alert_snoozed_until.get(plant_id)
+    return until is not None and now < until.astimezone(UTC)
 
 
 def _format_next_alert(next_times: list[datetime], now: datetime) -> str:
