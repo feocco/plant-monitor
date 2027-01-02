@@ -101,17 +101,19 @@ Phone alerts are intentionally quiet:
   treated as no data. They do not resolve an active reading condition. A real
   recovered reading is what resolves it.
 - Missing or `unavailable` sensor states must persist for 12 hours before
-  they can trigger a phone alert, which filters short connectivity dropouts.
-  That alert is "sensor offline, check the battery", sent once per outage and
-  then at most weekly until the sensor reports again. It does not set the
-  plant status to RED. RED stays reserved for real readings.
+  they can appear in the daily phone alert, which filters short connectivity
+  dropouts. That issue is "sensor offline, check the battery". It does not set
+  the plant status to RED. RED stays reserved for real readings.
 - Freshness uses Home Assistant `last_reported` when available, falling back to
   `last_updated`. Battery percentage can remain unchanged for a long time, so a
   stale battery timestamp is ignored when another sensor for the same plant is
   reporting fresh data; low-battery percentage alerts still apply.
-- Phone notifications send at most once a day at 9:00 AM America/New_York as
-  one combined alert for every plant that needs attention. Startup, sensor
-  events, and reconnects update conditions and do not send a phone alert.
+- Automatic plant-health notifications send at most once a day at 9:00 AM
+  America/New_York as one combined alert for every plant that needs attention.
+  Startup, sensor events, reconnects, and watering lookbacks update conditions
+  or the service log and do not send a phone alert. A watering request, a
+  snooze action, or `plant status --notify` can still send an on-demand
+  notification.
 - Numeric drift inside the same active condition does not keep retriggering.
 - Lower-priority observations can appear in status without becoming a phone
   alert. The daily alert includes watering, battery, offline sensors, and the
@@ -132,8 +134,9 @@ Watering is guarded:
   cooldown, or a duration above the configured cap.
 - After watering, dry alerts are suppressed briefly and wet/soggy observations
   are suppressed longer.
-- The service schedules 1-hour and 4-hour lookbacks to report whether moisture
-  or humidity changed after watering.
+- The service schedules 1-hour and 4-hour lookbacks to record whether moisture
+  or humidity changed after watering. Those lookbacks stay in the service log
+  and do not send a phone notification.
 
 ## Service HTTP Surface
 

@@ -145,6 +145,34 @@ async def test_daily_alert_uses_america_new_york_across_dst(tmp_path: Path) -> N
     assert fall.astimezone(UTC).hour == 14
 
 
+async def test_watering_lookback_does_not_send_after_daily_alert(tmp_path: Path) -> None:
+    from plant_monitor.watering import SensorReading, _watering_lookback_job
+
+    plant = _plant("boston_fern", "Boston Fern", "Bathroom", battery="sensor.fern_battery")
+    monitor, notifier = _monitor(tmp_path, [plant])
+    monitor.states = _healthy_states("sensor.fern", NINE_AM_ET, battery=8)
+    await monitor.maybe_send_daily_alert(now=NINE_AM_ET.astimezone(UTC))
+    assert len(notifier.daily) == 1
+
+    watered_at = NINE_AM_ET.astimezone(UTC) + timedelta(hours=1)
+    job = _watering_lookback_job(
+        plant,
+        watered_at,
+        timedelta(hours=1),
+        [SensorReading("moisture", "sensor.fern_moisture", 12.0, watered_at)],
+    )
+    monitor.state.scheduled_jobs = [job]
+    monitor.watering.notifier = monitor.notifier
+    monitor.watering.ha = cast(HomeAssistantClient, _LookbackHA(monitor.states))
+
+    await monitor.watering.run_due_scheduled_jobs(now=watered_at + timedelta(hours=1, minutes=5))
+
+    assert monitor.state.scheduled_jobs == []
+    assert len(notifier.daily) == 1
+    assert notifier.lookbacks == []
+    assert notifier.urgent == []
+
+
 def _monitor(
     tmp_path: Path,
     plants: list[PlantConfig],
@@ -207,14 +235,29 @@ class _FakeHA:
         self.handler = handler
 
 
+class _LookbackHA:
+    def __init__(self, states: dict[str, EntityState]) -> None:
+        self.states = states
+
+    def add_event_handler(self, handler) -> None:
+        self.handler = handler
+
+    async def get_states(self) -> dict[str, EntityState]:
+        return self.states
+
+
 class _FakeNotifier:
     def __init__(self) -> None:
         self.urgent: list[str] = []
         self.weekly: list[str] = []
+        self.lookbacks: list[tuple[str, str]] = []
         self.daily: list[tuple[list[PlantConfig], list[PlantStatus], str]] = []
 
     async def send_urgent(self, plant: PlantConfig, status: PlantStatus, message=None) -> None:
         self.urgent.append(plant.id)
+
+    async def send_watering_lookback(self, plant: PlantConfig, message: str) -> None:
+        self.lookbacks.append((plant.id, message))
 
     async def send_weekly_digest(
         self, plants: list[PlantConfig], statuses: list[PlantStatus]

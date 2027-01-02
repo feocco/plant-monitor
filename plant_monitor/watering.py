@@ -250,7 +250,6 @@ class WateringService:
             message.replace("\n", " | "),
             _format_snapshot_for_log(current),
         )
-        await self.notifier.send_watering_lookback(plant, message)
 
 
 def _watering_snapshot(plant: PlantConfig, states: dict[str, EntityState]) -> list[SensorReading]:
