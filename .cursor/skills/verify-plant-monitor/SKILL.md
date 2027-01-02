@@ -48,7 +48,7 @@ python .cursor/skills/verify-plant-monitor/verify.py drive monitor --run-id "$RU
 - `POST /water/boston_fern` with no token returns `401`
 - `POST /water/boston_fern` with header `X-Plant-Monitor-Token: verify-callback-token` and body `{"seconds": 8}` returns `409` and reason `Moisture is not low enough for guarded watering.`
 
-It also requires exactly one captured notification whose title is `RED: Bathroom Boston Fern` and whose message contains `battery is critically low at 8%`, and zero `switch.turn_on` calls in the Home Assistant stand-in. The monitor process is then signaled. Cleanup still kills it if the drive stops early.
+It also requires zero immediate `RED:` notifications on startup. Outside 9:00-9:05 America/New_York it requires zero plant-alert notifications. Inside that window it allows one combined daily alert whose message names Boston Fern and `battery is critically low at 8%`. The later watering refusal may still post a watering-result notification. It requires zero `switch.turn_on` calls in the Home Assistant stand-in. The monitor process is then signaled. Cleanup still kills it if the drive stops early.
 
 `prove` launches, runs doctor, drives status, drives monitor, then cleans up:
 
@@ -69,7 +69,7 @@ Proof artifacts go to `/tmp/plant-monitor-verify-evidence/<run-id>/`. Capture th
 - `ha-service-calls.json` is the Home Assistant `call_service` traffic. For this fixture it stays `[]`.
 - `summary.json` records each check as a boolean.
 
-A passing monitor drive shows the startup line, the health body, the 409 watering body, and the battery notification. A passing status drive shows the same battery sentence in the table. Do not treat `summary.json` alone as the proof. Open the response files.
+A passing monitor drive shows the startup line, the health body, the 409 watering body, and no immediate startup notification. A passing status drive shows the same battery sentence in the table. Do not treat `summary.json` alone as the proof. Open the response files.
 
 The loopback tokens `verify-ha-token`, `verify-notify-token`, and `verify-callback-token` are not secrets. The stand-ins never call the network. `DRY_RUN` is `false` on purpose so the notification is posted to the local stand-in. Confirm `ha-service-calls.json` has no pump call. That is the observation that the watering refusal did not turn a switch on.
 

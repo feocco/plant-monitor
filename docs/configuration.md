@@ -43,10 +43,11 @@ ALERT_REPEAT_HOURS=24
 ```
 
 Unavailable, unknown, or missing sensor states must persist for 12 hours before
-they can send a phone notification. The first alert is "sensor offline, check
-the battery", not RED. It stays quiet until that sensor reports again, except
-for a weekly reminder. RED is reserved for real plant readings such as low
-moisture.
+they can appear in the daily phone notification. That alert is "sensor offline,
+check the battery", not RED. RED is reserved for real plant readings such as
+low moisture. Phone alerts send at most once a day at 9:00 AM America/New_York.
+The service sends nothing when no plant needs attention, and it does not send
+an immediate alert on start or deploy after 9:00 AM.
 
 Callback and health server:
 

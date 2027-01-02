@@ -106,6 +106,28 @@ async def test_watering_result_preserves_tag_and_group_without_dashboard_actions
     )
 
 
+async def test_send_daily_alert_uses_joe_digest_route() -> None:
+    plants = [_plant("fern", "Boston Fern", "Hanging")]
+    statuses = [
+        PlantStatus(
+            plant_id="fern",
+            label=Severity.RED,
+            issues=(Issue(Severity.RED, "battery", "battery is critically low at 14.5%."),),
+            watering_recommended=False,
+            summary="",
+        )
+    ]
+    notifier = Notifier("/lovelace/plants")
+
+    with patch("plant_monitor.notify.notify_joe") as notify_joe:
+        await notifier.send_daily_alert(plants, statuses)
+
+    notify_joe.assert_called_once()
+    assert notify_joe.call_args.args[0] == "Plant status: RED"
+    assert "battery is critically low at 14.5%" in notify_joe.call_args.args[1]
+    assert notify_joe.call_args.kwargs["tag"] == "plant-monitor-daily"
+
+
 def test_format_digest_is_compact_and_groups_non_green_statuses() -> None:
     plants = [_plant("fern", "Boston Fern", "Hanging"), _plant("pothos", "Golden Pothos", "Office")]
     statuses = [

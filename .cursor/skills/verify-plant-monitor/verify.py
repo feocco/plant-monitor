@@ -20,6 +20,7 @@ import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from aiohttp import ClientError, ClientSession, WSMsgType, web
 
@@ -267,12 +268,26 @@ def _drive_monitor(meta: dict[str, Any], evidence: Path) -> int:
             encoding="utf-8",
         )
         reasons = _reasons(blocked)
-        battery_notes = [
+        now_et = datetime.now(ZoneInfo("America/New_York"))
+        in_daily_window = now_et.hour == 9 and now_et.minute < 5
+        daily_notes = [
             item
             for item in notifications
             if isinstance(item, dict)
+            and "Boston Fern" in str(item.get("message", ""))
             and "critically low" in str(item.get("message", ""))
-            and "Boston Fern" in str(item.get("title", ""))
+        ]
+        immediate_red = [
+            item
+            for item in notifications
+            if isinstance(item, dict) and str(item.get("title", "")).startswith("RED:")
+        ]
+        plant_alerts = [
+            item
+            for item in notifications
+            if isinstance(item, dict)
+            and str(item.get("tag", "")).startswith("plant-monitor-")
+            and not str(item.get("tag", "")).startswith("plant-monitor-water")
         ]
         pump_calls = [
             item
@@ -291,7 +306,12 @@ def _drive_monitor(meta: dict[str, Any], evidence: Path) -> int:
                 "water_unauthorized": denied.get("status") == 401,
                 "water_blocked": blocked.get("status") == 409
                 and any("not low enough" in reason for reason in reasons),
-                "battery_notification": len(battery_notes) == 1,
+                "no_immediate_red_notification": immediate_red == [],
+                "daily_alert_window": (
+                    len(daily_notes) == 1 and len(plant_alerts) == 1
+                    if in_daily_window
+                    else plant_alerts == []
+                ),
                 "pump_stayed_off": pump_calls == [],
             }
         )
@@ -420,7 +440,7 @@ def _plant_env(meta: dict[str, Any]) -> dict[str, str]:
             "DRY_RUN": "false",
             "LLM_NOTIFICATION_TEXT": "false",
             "LOG_LEVEL": "INFO",
-            "TZ": "UTC",
+            "TZ": "America/New_York",
             "PYTHONUNBUFFERED": "1",
             "NO_COLOR": "1",
             "TERM": "dumb",

@@ -53,6 +53,7 @@ class RuntimeState:
     last_alert_sent_at: dict[str, datetime] = field(default_factory=dict)
     alert_snoozed_until: dict[str, datetime] = field(default_factory=dict)
     last_weekly_key: str | None = None
+    last_daily_key: str | None = None
     last_dry_run: bool | None = None
     scheduled_jobs_schema_version: int = SCHEDULED_JOBS_SCHEMA_VERSION
     scheduled_jobs: list[ScheduledJob] = field(default_factory=list)
@@ -80,6 +81,7 @@ class RuntimeState:
                 for plant_id, value in (raw.get("alert_snoozed_until") or {}).items()
             },
             last_weekly_key=raw.get("last_weekly_key"),
+            last_daily_key=raw.get("last_daily_key"),
             last_dry_run=raw.get("last_dry_run"),
             scheduled_jobs_schema_version=int(
                 raw.get("scheduled_jobs_schema_version", SCHEDULED_JOBS_SCHEMA_VERSION)
@@ -125,6 +127,7 @@ class RuntimeState:
                 plant_id: value.isoformat() for plant_id, value in self.alert_snoozed_until.items()
             },
             "last_weekly_key": self.last_weekly_key,
+            "last_daily_key": self.last_daily_key,
             "last_dry_run": self.last_dry_run,
             "scheduled_jobs_schema_version": self.scheduled_jobs_schema_version,
             "scheduled_jobs": [

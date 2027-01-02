@@ -47,7 +47,7 @@ flowchart TD
     Reconcile["hourly get_states reconciliation"]
     Conditions["condition_engine: samples, hold windows, active conditions"]
     Statuses["plant statuses"]
-    Planner["NotificationPlanner"]
+    DailyAlert["daily 9 AM alert"]
     Notify["Notifier"]
     SaveState["save data/state.json"]
     Web["callback and health server"]
@@ -59,10 +59,10 @@ flowchart TD
     Connect --> InitialStates --> Cache
     Connect --> Events --> Cache
     Reconcile --> Cache
-    Cache --> Conditions --> Statuses --> Planner
-    Planner --> Notify
+    Cache --> Conditions --> Statuses --> DailyAlert
+    DailyAlert --> Notify
     Conditions --> SaveState
-    Planner --> SaveState
+    DailyAlert --> SaveState
     Startup --> Web
     Web --> Watering
     Scheduled --> Watering
@@ -72,8 +72,8 @@ flowchart TD
 
 The monitor updates the cache from live Home Assistant events and also refreshes
 it with periodic reconciliation so missed events do not permanently stale the
-local view. The condition engine owns rule state; the planner decides whether an
-active condition should notify now.
+local view. The condition engine owns rule state. The daily alert decides at
+9:00 AM America/New_York whether any plant needs a phone notification.
 
 ## Components
 
@@ -85,8 +85,8 @@ active condition should notify now.
 - `plant_monitor/condition_engine.py`: samples, hold windows, condition lifecycle.
 - `plant_monitor/policy.py`: shared threshold and sensor helpers.
 - `plant_monitor/thresholds.py`: species defaults.
-- `plant_monitor/notification_planner.py`: decides which active conditions should notify now.
-- `plant_monitor/notify.py`: digest and phone notification formatting/sending.
+- `plant_monitor/notification_planner.py`: previous per-plant due-alert planner. The monitor send path uses the daily alert.
+- `plant_monitor/notify.py`: combined daily alert and phone notification formatting/sending.
 - `plant_monitor/watering.py`: watering guard, pump execution, watering lookbacks.
 - `plant_monitor/web.py`: health, service docs, OpenAPI, and callback server.
 - `plant_monitor/runtime_state.py`: persisted `data/state.json`.
@@ -109,11 +109,13 @@ Phone alerts are intentionally quiet:
   `last_updated`. Battery percentage can remain unchanged for a long time, so a
   stale battery timestamp is ignored when another sensor for the same plant is
   reporting fresh data; low-battery percentage alerts still apply.
-- Notifications send on activation, repeat cadence, or severity-relevant active
-  conditions.
+- Phone notifications send at most once a day at 9:00 AM America/New_York as
+  one combined alert for every plant that needs attention. Startup, sensor
+  events, and reconnects update conditions and do not send a phone alert.
 - Numeric drift inside the same active condition does not keep retriggering.
-- Lower-priority observations can appear in status or weekly digest without
-  becoming immediate phone alerts.
+- Lower-priority observations can appear in status without becoming a phone
+  alert. The daily alert includes watering, battery, offline sensors, and the
+  other issues that currently need attention.
 
 The persisted state file keeps condition records, recent samples, alert
 timestamps, snoozes, watering history, and scheduled lookbacks. Restarting the
